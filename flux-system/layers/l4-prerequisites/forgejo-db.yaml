@@ -6,6 +6,9 @@ metadata:
 spec:
   instances: 1
   primaryUpdateStrategy: unsupervised
+  affinity:
+    nodeSelector:
+      kubernetes.io/hostname: w2
   bootstrap:
     initdb:
       database: forgejo
@@ -14,3 +17,10 @@ spec:
         name: db-secret
   storage:
     size: 8Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 1Gi

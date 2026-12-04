@@ -61,9 +61,6 @@ spec:
       limits:
         cpu: 500m
         memory: 512Mi
-    additionalArguments:
-      - --providers.kubernetescrd.allowCrossNamespace=true
-      - --providers.kubernetescrd.allowExternalNameServices=true
     deployment:
       replicas: 1
       revisionHistoryLimit: 0

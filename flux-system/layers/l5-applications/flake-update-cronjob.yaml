@@ -87,6 +87,11 @@ spec:
                   cpu: "2"
                   ephemeral-storage: 4Gi
                   memory: 2Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - NET_RAW
               volumeMounts:
                 - name: deploy-key
                   mountPath: /etc/ssh-key

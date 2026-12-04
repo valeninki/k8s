@@ -1,8 +1,17 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "dependencyDashboard": true,
-  "dependencyDashboardHeader": "Renovate updates for this cluster. Nothing is merged automatically: review each PR and merge it into `k0s`, then Flux deploys it.\n\n- Merge the `flux-cli` update before `fluxcd/flux2` (gotk-components.yaml is generated with that CLI).\n- Forgejo chart updates open as draft PRs: check for a recent Longhorn backup, then mark ready and merge.\n- Major updates: read the release notes before merging.",
+  "dependencyDashboard": {
+    "enabled": true,
+    "header": "Renovate updates for this cluster. Nothing is merged automatically: review each PR and merge it into `k0s`, then Flux deploys it.\n\n- New PRs open on Mondays between 02:00 and 06:00 (Europe/Istanbul), and open PRs are only updated or rebased in that window. To get an update sooner (for example a security fix), tick it under Awaiting Schedule, or tick the rebase box in its PR.\n- Merge the `flux-cli` update before `fluxcd/flux2` (gotk-components.yaml is generated with that CLI), then tick `fluxcd/flux2` under Awaiting Schedule instead of waiting for the next window.\n- Forgejo chart and image updates open as draft PRs: check for a recent Longhorn backup, then mark ready and merge.\n- Major updates wait under Pending Approval: read the release notes before ticking one to open its PR."
+  },
+  "timezone": "Europe/Istanbul",
+  "schedule": ["* 2-5 * * 1"],
+  "updateNotScheduled": false,
+  "major": {
+    "dependencyDashboardApproval": true
+  },
+  "abandonmentThreshold": "6 months",
   "prHourlyLimit": 0,
   "prConcurrentLimit": 10,
   "gitAuthor": "Shark <shark@valentinus.dev>",
@@ -11,7 +20,8 @@
     "flux",
     "github-actions",
     "kubernetes",
-    "nix"
+    "nix",
+    "custom.regex"
   ],
   "automerge": false,
   "flux": {
@@ -20,6 +30,22 @@
   "kubernetes": {
     "managerFilePatterns": ["/^flux-system\\/.*\\.ya?ml$/"]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^flux-system\\/layers\\/l5-applications\\/forgejo\\.yaml$/"],
+      "matchStrings": ["\\n\\s+image:\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "code.forgejo.org/forgejo/forgejo",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^flux-system\\/layers\\/l5-applications\\/vaultwarden\\.yaml$/"],
+      "matchStrings": ["\\n\\s+image:\\s*\\n\\s+main:\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "vaultwarden/server",
+      "datasourceTemplate": "docker"
+    }
+  ],
   "packageRules": [
     {
       "description": "Never automerge Kubernetes and Helm dependencies",
@@ -49,12 +75,17 @@
       "prBodyNotes": ["Merge this first: the fluxcd/flux2 (gotk-components.yaml) update is generated with this flux CLI and only produces changes once it runs the new version."]
     },
     {
-      "description": "Chart 17.x defaults to Forgejo 15.0.x, but forgejo.yaml pins image.tag to Forgejo 17 (not tracked by Renovate: bump it by hand). Chart major is not app major, so check appVersion before allowing chart 18",
+      "description": "Chart 17.x defaults to Forgejo 15.0.x, but forgejo.yaml pins image.tag to Forgejo 17 (tracked separately as code.forgejo.org/forgejo/forgejo). Chart major is not app major, so check appVersion before allowing chart 18",
       "matchPackageNames": ["code.forgejo.org/forgejo-helm/forgejo"],
       "allowedVersions": "<18.0.0",
       "automerge": false,
       "draftPR": true,
       "recreateWhen": "never"
+    },
+    {
+      "description": "Forgejo image updates migrate its database: check for a recent Longhorn backup before marking ready",
+      "matchPackageNames": ["code.forgejo.org/forgejo/forgejo"],
+      "draftPR": true
     },
     {
       "description": "Hold Nextcloud for storage and application audit",
