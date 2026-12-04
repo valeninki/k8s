@@ -168,6 +168,11 @@ spec:
                   cpu: "3"
                   ephemeral-storage: 12Gi
                   memory: 4Gi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - NET_RAW
               volumeMounts:
                 - name: deploy-key
                   mountPath: /etc/ssh-key
