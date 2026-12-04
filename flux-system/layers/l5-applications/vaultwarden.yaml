@@ -23,10 +23,31 @@ spec:
     disableTakeOwnership: false
     remediation:
       retries: 0
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              group: apps
+              version: v1
+              kind: Deployment
+              name: vaultwarden-main
+              namespace: vaultwarden-k8s
+            patch: |
+              apiVersion: apps/v1
+              kind: Deployment
+              metadata:
+                name: vaultwarden-main
+                namespace: vaultwarden-k8s
+              spec:
+                strategy:
+                  type: RollingUpdate
+                  rollingUpdate:
+                    maxSurge: 0
+                    maxUnavailable: 1
   values:
     image:
       main:
-        tag: "1.37.1"
+        tag: "1.37.5"
     main:
       environments:
         - name: DOMAIN

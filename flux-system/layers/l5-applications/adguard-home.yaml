@@ -44,6 +44,10 @@ spec:
                   type: Recreate
                   rollingUpdate: null
   values:
+    image:
+      main:
+        repository: adguard/adguardhome
+        tag: "0.107.80"
     nodeSelector:
       kubernetes.io/hostname: w2
     main:
