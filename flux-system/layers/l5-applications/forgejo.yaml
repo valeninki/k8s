@@ -80,6 +80,8 @@ spec:
           ROOT: /data/git/gitea-repositories
         repository.pull-request:
           WORK_IN_PROGRESS_PREFIXES: "WIP:,[WIP]:"
+        service:
+          DISABLE_REGISTRATION: true
         indexer:
           ISSUE_INDEXER_TYPE: bleve
           REPO_INDEXER_ENABLED: true
