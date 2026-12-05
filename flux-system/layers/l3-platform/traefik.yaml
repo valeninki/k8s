@@ -23,6 +23,29 @@ spec:
     remediation:
       retries: 0
   values:
+    rbac:
+      namespaced: true
+    providers:
+      kubernetesCRD:
+        namespaces:
+          - adguard-home-k8s
+          - attic-k8s
+          - commafeed-k8s
+          - forgejo-k8s
+          - metrics-k8s
+          - nextcloud-k8s
+          - traefik
+          - vaultwarden-k8s
+      kubernetesIngress:
+        namespaces:
+          - adguard-home-k8s
+          - attic-k8s
+          - commafeed-k8s
+          - forgejo-k8s
+          - metrics-k8s
+          - nextcloud-k8s
+          - traefik
+          - vaultwarden-k8s
     ports:
       web:
         port: 8000
