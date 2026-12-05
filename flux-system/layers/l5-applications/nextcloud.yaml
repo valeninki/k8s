@@ -85,6 +85,15 @@ spec:
       primary:
         nodeSelector:
           kubernetes.io/hostname: w1
+        resources:
+          requests:
+            cpu: 100m
+            memory: 256Mi
+            ephemeral-storage: 50Mi
+          limits:
+            cpu: 1000m
+            memory: 512Mi
+            ephemeral-storage: 2Gi
         persistence:
           enabled: true
           accessMode: ReadWriteOnce
