@@ -9,6 +9,7 @@ resources:
   - nextcloud.yaml
   - forgejo.yaml
   - forgejo-runner.yaml
+  - forgejo-runner-netpol.yaml
   - flake-update-cronjob.yaml
   - flake-update-deps-cronjob.yaml
   - shark-renovate-cronjob.yaml
