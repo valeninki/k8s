@@ -44,6 +44,13 @@ spec:
                   rollingUpdate:
                     maxSurge: 0
                     maxUnavailable: 1
+                template:
+                  spec:
+                    containers:
+                      - name: commafeed-main
+                        resources:
+                          requests:
+                            memory: 128Mi
           - target:
               group: apps
               version: v1
