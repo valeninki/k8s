@@ -15,6 +15,15 @@ spec:
       owner: forgejo
       secret:
         name: db-secret
+  postgresql:
+    parameters:
+      archive_timeout: 30min
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: forgejo-db-backup
+        serverName: forgejo-db
   storage:
     size: 8Gi
   resources:
