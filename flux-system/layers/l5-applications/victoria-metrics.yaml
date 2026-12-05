@@ -58,6 +58,8 @@ spec:
       enabled: true
       spec:
         retentionPeriod: "5d"
+        nodeSelector:
+          kubernetes.io/hostname: w2
         storage:
           accessModes:
             - ReadWriteOnce
