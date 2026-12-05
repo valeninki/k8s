@@ -1,3 +1,15 @@
+# forgejo-k8s/gitea-shared-storage
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-1d55d063-4b64-4cbd-8e46-015c77cf729e
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
+---
 # vaultwarden-k8s/vaultwarden-data-pvc
 apiVersion: longhorn.io/v1beta2
 kind: Volume
