@@ -35,6 +35,12 @@ spec:
       timeZone: Europe/Istanbul
       rebootDays: [mon, tue, wed, thu, fri, sat, sun]
       period: 60m
+      useRebootSentinelHostPath: false
+      rebootSentinelCommand: >-
+        sh -c "test $(rpm -q --qf '%{INSTALLTIME} ' kernel-core glibc systemd linux-firmware | xargs -n1 | grep -E '^[0-9]+$' | sort -n | tail -n1) -gt $(awk '/^btime/ {print $2}' /proc/stat)"
+      blockingPodSelector:
+        - cnpg.io/cluster=forgejo-db
+      drainTimeout: 15m
     resources:
       requests:
         cpu: 50m
