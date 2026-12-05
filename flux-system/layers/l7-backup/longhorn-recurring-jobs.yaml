@@ -1,0 +1,63 @@
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: backup-weekly-keep4
+  namespace: longhorn-system
+spec:
+  name: backup-weekly-keep4
+  task: backup
+  groups:
+    - weekly-backup
+  cron: "0 1 * * 0"
+  retain: 4
+  retentionPolicy: count-based
+  concurrency: 1
+  labels: {}
+---
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: snapshot-delete-weekly-keep1
+  namespace: longhorn-system
+spec:
+  name: snapshot-delete-weekly-keep1
+  task: snapshot-delete
+  groups:
+    - snapshot-retention
+  cron: "0 3 * * 1"
+  retain: 1
+  retentionPolicy: count-based
+  concurrency: 1
+  labels: {}
+---
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: backup-daily-critical-keep14
+  namespace: longhorn-system
+spec:
+  name: backup-daily-critical-keep14
+  task: backup
+  groups:
+    - daily-critical
+  cron: "0 2 * * *"
+  retain: 14
+  retentionPolicy: count-based
+  concurrency: 1
+  labels: {}
+---
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: backup-daily-standard-keep7
+  namespace: longhorn-system
+spec:
+  name: backup-daily-standard-keep7
+  task: backup
+  groups:
+    - daily-standard
+  cron: "30 2 * * *"
+  retain: 7
+  retentionPolicy: count-based
+  concurrency: 1
+  labels: {}
