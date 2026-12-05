@@ -1,5 +1,6 @@
-# Restricts AdGuard Home ingress to private ranges and an allowlist of
-# public CIDRs. Previously applied by hand from adguard-home/netpol.yml.
+# Restricts AdGuard Home DNS ingress to private ranges and an allowlist of
+# public CIDRs, and its web UI/DoH port to Traefik. Previously applied by hand
+# from adguard-home/netpol.yml.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -13,6 +14,33 @@ spec:
     - Ingress
   ingress:
     - from:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: traefik
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/name: traefik
+      ports:
+      - protocol: TCP
+        port: 443
+    - ports:
+      - protocol: UDP
+        port: 53
+      - protocol: TCP
+        port: 53
+      - protocol: TCP
+        port: 853
+      - protocol: UDP
+        port: 853
+      - protocol: UDP
+        port: 784
+      - protocol: UDP
+        port: 8853
+      - protocol: TCP
+        port: 5443
+      - protocol: UDP
+        port: 5443
+      from:
       - ipBlock:
           cidr: 10.0.0.0/8
       - ipBlock:
