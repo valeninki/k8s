@@ -10,3 +10,4 @@ resources:
   - l5-applications.yaml
   - l6-routes.yaml
   - l7-backup.yaml
+  - l7-volumes.yaml
