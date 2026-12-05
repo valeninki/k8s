@@ -7,9 +7,9 @@ metadata:
     kustomize.toolkit.fluxcd.io/ssa: Merge
     kustomize.toolkit.fluxcd.io/prune: disabled
     reflector.v1.k8s.emberstack.com/reflection-allowed: "true"
-    reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: "forgejo-k8s,dr-restore-test"
+    reflector.v1.k8s.emberstack.com/reflection-allowed-namespaces: "forgejo-k8s"
     reflector.v1.k8s.emberstack.com/reflection-auto-enabled: "true"
-    reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: "forgejo-k8s,dr-restore-test"
+    reflector.v1.k8s.emberstack.com/reflection-auto-namespaces: "forgejo-k8s"
 ---
 apiVersion: barmancloud.cnpg.io/v1
 kind: ObjectStore

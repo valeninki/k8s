@@ -1,8 +1,0 @@
-apiVersion: longhorn.io/v1beta2
-kind: Backup
-metadata:
-  name: dr-test-forgejo-repo-20261205
-  namespace: longhorn-system
-spec:
-  snapshotName: dr-test-forgejo-repo-20261205
-  backupMode: incremental
