@@ -9,4 +9,3 @@ resources:
   - l5-applications.yaml
   - l6-routes.yaml
   - l7-backup.yaml
-  - dr-restore-test.yaml
