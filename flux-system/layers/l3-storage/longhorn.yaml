@@ -21,6 +21,24 @@ spec:
     disableTakeOwnership: false
     remediation:
       retries: 0
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              group: networking.k8s.io
+              version: v1
+              kind: NetworkPolicy
+              name: instance-manager
+              namespace: longhorn-system
+            patch: |
+              - op: test
+                path: /spec/ingress/1
+                value:
+                  ports:
+                    - protocol: TCP
+                      port: 3260
+              - op: remove
+                path: /spec/ingress/1
   values:
     # Longhorn intentionally runs only on the workers (w1, w2). The control
     # plane (m1) keeps its node-role.kubernetes.io/control-plane:NoSchedule
