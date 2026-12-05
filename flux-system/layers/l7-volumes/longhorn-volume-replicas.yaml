@@ -69,3 +69,15 @@ metadata:
     kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   numberOfReplicas: 2
+---
+# commafeed-k8s/database-commafeed-postgresql-0
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-815cc13c-6623-4178-8b64-eaa6d4a30552
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
