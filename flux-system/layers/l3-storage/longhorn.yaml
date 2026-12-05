@@ -43,3 +43,4 @@ spec:
     defaultSettings:
       defaultReplicaCount: '{"v1":"2","v2":"2"}'
       nodeDrainPolicy: allow-if-replica-is-stopped
+      storageMinimalAvailablePercentage: 15
