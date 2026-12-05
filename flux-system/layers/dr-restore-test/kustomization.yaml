@@ -4,3 +4,6 @@ resources:
   - namespace.yaml
   - forgejo-repo-snapshot.yaml
   - forgejo-repo-backup.yaml
+  - storageclasses.yaml
+  - networkpolicy.yaml
+  - forgejo-repo-restore.yaml
