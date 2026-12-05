@@ -24,8 +24,36 @@ spec:
     disableTakeOwnership: false
     remediation:
       retries: 0
+  postRenderers:
+    - kustomize:
+        patches:
+          - target:
+              group: rbac.authorization.k8s.io
+              version: v1
+              kind: Role
+              name: victoria-metrics-grafana
+              namespace: metrics-k8s
+            patch: |
+              - op: replace
+                path: /rules
+                value:
+                  - apiGroups:
+                      - ""
+                    resources:
+                      - configmaps
+                    verbs:
+                      - get
+                      - list
+                      - watch
   values:
     grafana:
+      rbac:
+        namespaced: true
+      sidecar:
+        dashboards:
+          resource: configmap
+        datasources:
+          resource: configmap
       # A RollingUpdate can place a surge pod on another worker while the
       # existing pod holds the RWO Longhorn PVC, blocking volume attachment.
       deploymentStrategy:
