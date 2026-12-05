@@ -1,0 +1,8 @@
+apiVersion: longhorn.io/v1beta2
+kind: Snapshot
+metadata:
+  name: dr-test-forgejo-repo-20261205
+  namespace: longhorn-system
+spec:
+  volume: pvc-1d55d063-4b64-4cbd-8e46-015c77cf729e
+  createSnapshot: true
