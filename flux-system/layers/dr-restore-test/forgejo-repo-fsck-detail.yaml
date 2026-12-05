@@ -1,0 +1,69 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: forgejo-repo-fsck-detail
+  namespace: dr-restore-test
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 1800
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: w2
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: detail
+          image: code.forgejo.org/forgejo/forgejo:17.0.2-rootless
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              R=/restore/git/gitea-repositories
+              git --version
+              for r in $(find "$R" -mindepth 2 -maxdepth 2 -type d -name '*.git'); do
+                if git -c safe.directory='*' --git-dir="$r" fsck --connectivity-only --no-dangling --no-progress >/dev/null 2>&1; then continue; fi
+                id=$(echo "$r" | sha256sum | cut -c1-10)
+                case "$r" in *.wiki.git) kind=wiki;; *) kind=code;; esac
+                echo "repo id=$id kind=$kind size_kib=$(du -sk "$r" | cut -f1)"
+                echo "  refs_heads=$(find "$r/refs/heads" -type f 2>/dev/null | wc -l) packed_refs_lines=$(grep -vc '^#' "$r/packed-refs" 2>/dev/null || echo 0) head_target=$(sed -n 's#^ref: refs/heads/.*#branch#p' "$r/HEAD")"
+                echo "  head_resolves=$(git -c safe.directory='*' --git-dir="$r" rev-parse --verify -q HEAD >/dev/null && echo yes || echo no)"
+                echo "  loose_objects=$(find "$r/objects" -path '*/[0-9a-f][0-9a-f]/*' -type f | wc -l) packs=$(ls "$r/objects/pack" 2>/dev/null | grep -c '\.pack$') alternates=$(test -f "$r/objects/info/alternates" && echo yes || echo no)"
+                echo "  empty_loose_files=$(find "$r/objects" -path '*/[0-9a-f][0-9a-f]/*' -type f -size 0 | wc -l) newest_mtime=$(find "$r" -type f -newer "$r/HEAD" 2>/dev/null | wc -l)"
+                git -c safe.directory='*' --git-dir="$r" fsck --connectivity-only --no-dangling --no-progress 2>&1 \
+                  | sed -E 's/[0-9a-f]{40,64}/<sha>/g; s#refs/[^ :]*#refs/<name>#g; s#/restore[^ :]*#<path>#g' | sort | uniq -c | head -20
+                echo "  full_fsck:"
+                git -c safe.directory='*' --git-dir="$r" fsck --no-dangling --no-progress 2>&1 \
+                  | sed -E 's/[0-9a-f]{40,64}/<sha>/g; s#refs/[^ :]*#refs/<name>#g; s#/restore[^ :]*#<path>#g' | sort | uniq -c | head -20
+              done
+              echo DETAIL_DONE
+          env:
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          volumeMounts:
+            - name: restore
+              mountPath: /restore
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: restore
+          persistentVolumeClaim:
+            claimName: forgejo-repo-restore
+            readOnly: true
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
