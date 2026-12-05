@@ -8,3 +8,4 @@ resources:
   - l4-prerequisites.yaml
   - l5-applications.yaml
   - l6-routes.yaml
+  - l7-backup.yaml

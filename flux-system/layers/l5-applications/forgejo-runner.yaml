@@ -39,6 +39,10 @@ kind: PersistentVolumeClaim
 metadata:
   name: forgejo-runner-data
   namespace: forgejo-k8s
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/weekly-backup: enabled
+    recurring-job-group.longhorn.io/snapshot-retention: enabled
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: longhorn
