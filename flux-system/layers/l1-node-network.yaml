@@ -1,0 +1,15 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: l1-node-network
+  namespace: flux-system
+spec:
+  interval: 10m
+  retryInterval: 1m
+  timeout: 10m
+  wait: true
+  prune: false
+  path: ./flux-system/layers/l1-node-network
+  sourceRef:
+    kind: GitRepository
+    name: flux-system

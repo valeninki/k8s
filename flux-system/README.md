@@ -6,6 +6,7 @@ under `layers/`, applied in order:
 
 | Layer | Contents |
 |-------|----------|
+| `l1-node-network` | Node networking DaemonSets (Tailscale MSS clamp) |
 | `l2-namespaces` | Namespaces |
 | `l2-sops-secrets` | Empty placeholder for encrypted Secrets (see its README) |
 | `l3-storage` | Longhorn (owns the default `longhorn` StorageClass) |

@@ -1,6 +1,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
+  - l1-node-network.yaml
   - l2-namespaces.yaml
   - l2-sops-secrets.yaml
   - l3-storage.yaml

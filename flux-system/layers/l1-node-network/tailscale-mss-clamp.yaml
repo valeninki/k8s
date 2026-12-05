@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: tailscale-mss-clamp
+  namespace: kube-system
+  labels:
+    app.kubernetes.io/name: tailscale-mss-clamp
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tailscale-mss-clamp
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: tailscale-mss-clamp
+    spec:
+      hostNetwork: true
+      priorityClassName: system-node-critical
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: clamp
+          image: quay.io/k0sproject/calico-node:v3.32.0-0
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              add_rule() {
+                iptables -t mangle -C FORWARD "$@" 2>/dev/null || iptables -t mangle -I FORWARD 1 "$@"
+              }
+              add_rule -i tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+              add_rule -o tailscale0 -p tcp --tcp-flags SYN,RST SYN -j TCPMSS --clamp-mss-to-pmtu
+              exec sleep infinity
+          securityContext:
+            privileged: true
