@@ -7,3 +7,4 @@ resources:
   - storageclasses.yaml
   - networkpolicy.yaml
   - forgejo-repo-restore.yaml
+  - forgejo-repo-fsck-detail.yaml
