@@ -8,3 +8,4 @@ resources:
   - networkpolicy.yaml
   - forgejo-repo-restore.yaml
   - forgejo-repo-fsck-detail.yaml
+  - forgejo-repo-fsck-full.yaml
