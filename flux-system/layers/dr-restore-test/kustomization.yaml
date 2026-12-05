@@ -9,3 +9,4 @@ resources:
   - forgejo-repo-restore.yaml
   - forgejo-repo-fsck-detail.yaml
   - forgejo-repo-fsck-full.yaml
+  - forgejo-db-restore.yaml
