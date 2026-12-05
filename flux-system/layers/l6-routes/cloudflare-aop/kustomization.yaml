@@ -1,0 +1,59 @@
+# Cloudflare per-hostname Authenticated Origin Pulls (AOP), stage 1.
+#
+# rootca.crt is the PUBLIC certificate of "valentinus.dev AOP Root CA G2"
+# (SHA-256 93:74:57:1E:F7:7E:2C:53:4B:D4:3D:BB:AA:16:41:DE:
+#          93:15:7C:C7:B2:DA:08:F7:6F:FB:B2:D1:F2:F1:C9:D2).
+# No private key ever belongs in this directory or in the cluster.
+#
+# Traefik reads a TLSOption's CA Secret from the TLSOption's own namespace, and
+# allowCrossNamespace is disabled, so an IngressRoute can only use a TLSOption
+# in its own namespace. Every namespace that serves a Cloudflare-proxied
+# hostname therefore gets its own copy of the CA Secret and the TLSOption.
+#
+# Stage 1 (VerifyClientCertIfGiven): a connection without a client certificate
+# is still accepted, but a certificate that does not chain to this CA fails the
+# TLS handshake. Cloudflare's Global AOP certificate is NOT signed by this CA,
+# so per-hostname AOP must be active in Cloudflare for each hostname whose
+# IngressRoute references this option.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: cloudflare-aop
+resources:
+  - tlsoptions.yaml
+generatorOptions:
+  # TLSOption.spec.clientAuth.secretNames is not a kustomize name reference,
+  # so a hash suffix would break the lookup.
+  disableNameSuffixHash: true
+secretGenerator:
+  - name: cloudflare-aop-client-ca
+    namespace: adguard-home-k8s
+    type: Opaque
+    files:
+      - ca.crt=rootca.crt
+  - name: cloudflare-aop-client-ca
+    namespace: attic-k8s
+    type: Opaque
+    files:
+      - ca.crt=rootca.crt
+  - name: cloudflare-aop-client-ca
+    namespace: commafeed-k8s
+    type: Opaque
+    files:
+      - ca.crt=rootca.crt
+  - name: cloudflare-aop-client-ca
+    namespace: metrics-k8s
+    type: Opaque
+    files:
+      - ca.crt=rootca.crt
+  - name: cloudflare-aop-client-ca
+    namespace: nextcloud-k8s
+    type: Opaque
+    files:
+      - ca.crt=rootca.crt
+  - name: cloudflare-aop-client-ca
+    namespace: vaultwarden-k8s
+    type: Opaque
+    files:
+      - ca.crt=rootca.crt

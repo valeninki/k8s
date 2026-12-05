@@ -20,3 +20,5 @@ spec:
     domains:
       - main: music.valentinus.dev
     secretName: wildcard-valentinus.dev-tls
+    options:
+      name: cloudflare-aop

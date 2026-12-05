@@ -23,3 +23,5 @@ spec:
     domains:
       - main: cloud.valentinus.dev
     secretName: wildcard-valentinus.dev-tls
+    options:
+      name: cloudflare-aop
