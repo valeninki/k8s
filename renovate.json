@@ -47,6 +47,13 @@
     },
     {
       "customType": "regex",
+      "managerFilePatterns": ["/^flux-system\\/layers\\/l5-applications\\/victoria-metrics\\.yaml$/"],
+      "matchStrings": ["\\n\\s+grafana:\\s*\\n\\s+image:\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "grafana/grafana",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
       "managerFilePatterns": ["/^flux-system\\/layers\\/l5-applications\\/adguard-home\\.yaml$/"],
       "matchStrings": ["\\n\\s+image:\\s*\\n\\s+main:\\s*\\n\\s+repository:\\s*(?<depName>[^\\s]+)\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
       "datasourceTemplate": "docker",

@@ -47,6 +47,8 @@ spec:
                       - watch
   values:
     grafana:
+      image:
+        tag: "13.3.2-distroless"
       rbac:
         namespaced: true
       sidecar:
