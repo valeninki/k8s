@@ -15,6 +15,9 @@ under `layers/`, applied in order:
 | `l6-routes` | Traefik IngressRoutes, Middlewares and public Services |
 | `l7-backup` | Longhorn RecurringJobs and the backup group labels of application PVCs |
 
+Backup schedules, where backups live and the recovery order are described in
+`DISASTER-RECOVERY.md`.
+
 All layers use `wait: true` and `prune: false`: removing a manifest from Git
 does **not** delete the object from the cluster, so delete it by hand when
 that is intended. The root `flux-system` Kustomization (this directory) does
