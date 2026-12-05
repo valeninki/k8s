@@ -34,3 +34,8 @@ repository root.
 
 The `wildcard-valentinus.dev-tls` Secret is issued by cert-manager in
 `traefik` and copied to the application namespaces by reflector.
+
+`l4-prerequisites/forgejo-db-backup.yaml` adds reflector annotations to
+`longhorn-system/cluster-key` (with `kustomize.toolkit.fluxcd.io/ssa: Merge`, so
+Flux never takes over its data). Reflector mirrors it to `forgejo-k8s/cluster-key`
+for the CloudNativePG Barman Cloud plugin; do not create that copy by hand.

@@ -5,4 +5,5 @@ resources:
   - calico-ipreservation.yaml
   - clusterissuer.yaml
   - wildcard-certificate.yaml
+  - forgejo-db-backup.yaml
   - forgejo-db.yaml
