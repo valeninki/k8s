@@ -9,10 +9,11 @@ under `layers/`, applied in order:
 | `l2-namespaces` | Namespaces |
 | `l2-sops-secrets` | Empty placeholder for encrypted Secrets (see its README) |
 | `l3-storage` | Longhorn (owns the default `longhorn` StorageClass) |
-| `l3-platform` | cert-manager, MetalLB, Traefik, CloudNativePG, reflector, kured |
-| `l4-prerequisites` | ClusterIssuer, wildcard certificate, MetalLB pool, Calico IP reservation, Forgejo database |
+| `l3-platform` | cert-manager, MetalLB, Traefik, CloudNativePG and its Barman Cloud plugin, reflector, kured |
+| `l4-prerequisites` | ClusterIssuer, wildcard certificate, MetalLB pool, Calico IP reservation, Forgejo database and its backup object store |
 | `l5-applications` | Applications, the Forgejo runner and bot CronJobs |
 | `l6-routes` | Traefik IngressRoutes, Middlewares and public Services |
+| `l7-backup` | Longhorn RecurringJobs and the backup group labels of application PVCs |
 
 All layers use `wait: true` and `prune: false`: removing a manifest from Git
 does **not** delete the object from the cluster, so delete it by hand when
