@@ -15,6 +15,7 @@ under `layers/`, applied in order:
 | `l5-applications` | Applications, the Forgejo runner and bot CronJobs |
 | `l6-routes` | Traefik IngressRoutes, Middlewares and public Services |
 | `l7-backup` | Longhorn RecurringJobs and the backup group labels of application PVCs |
+| `l7-volumes` | Per-volume Longhorn replica counts |
 
 Backup schedules, where backups live and the recovery order are described in
 `DISASTER-RECOVERY.md`.

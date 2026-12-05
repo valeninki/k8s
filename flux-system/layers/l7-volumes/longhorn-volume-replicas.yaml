@@ -1,0 +1,59 @@
+# vaultwarden-k8s/vaultwarden-data-pvc
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-69e423ed-46d7-4076-b37d-86b7dfa93a68
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
+---
+# vaultwarden-k8s/database-vaultwarden-postgresql-0
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-2db9d661-87cb-4e76-8799-3ae94fbd15c3
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
+---
+# forgejo-k8s/forgejo-runner-data
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-abeb14e0-f9b5-4fdf-a806-0f7194065037
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
+---
+# nextcloud-k8s/jellyfin-config
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-213b0e93-54ce-4564-9db2-8d3527549fdc
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
+---
+# metrics-k8s/victoria-metrics-grafana
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: pvc-4d8bd367-c061-4a10-8c6b-5d2c9bef6542
+  namespace: longhorn-system
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  numberOfReplicas: 2
