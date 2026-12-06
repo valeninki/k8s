@@ -20,7 +20,7 @@ spec:
         - operator: Exists
       containers:
         - name: clamp
-          image: quay.io/k0sproject/calico-node:v3.32.0-0
+          image: quay.io/k0sproject/calico-node:v3.32.4-0
           command:
             - /bin/sh
             - -ec
