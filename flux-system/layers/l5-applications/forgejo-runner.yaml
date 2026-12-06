@@ -141,7 +141,7 @@ spec:
                 command:
                   - /bin/sh
                   - -c
-                  - (while true; do sleep 1800; docker system prune -af --filter "until=2h" --volumes || true; done) </dev/null >/proc/1/fd/1 2>/proc/1/fd/2 &
+                  - (while true; do sleep 1800; docker system prune -af --filter "until=2h" || true; done) </dev/null >/proc/1/fd/1 2>/proc/1/fd/2 &
           env:
             - name: DOCKER_TLS_CERTDIR
               value: /certs
@@ -171,6 +171,11 @@ spec:
           emptyDir:
             # Holds job images and the job container's writable layer
             # (including a fresh /nix/store and cargo target dirs). Going over
-            # the limit evicts the runner pod mid-job; keep it below the node's
-            # free disk minus the kubelet's 10% nodefs eviction threshold.
+            # the limit evicts the runner pod mid-job. Kubelet samples emptyDir
+            # usage only about once a minute, so a fast-writing job can overshoot
+            # the limit before kubelet reacts. Size it against w1's free disk
+            # after Longhorn's 15% minimum-available floor, which is hit before
+            # the workers' 5% nodefs hard-eviction threshold. 15Gi has not yet
+            # been checked against a measured peak from a complete steam-tui
+            # job (8Gi was too small).
             sizeLimit: 15Gi
