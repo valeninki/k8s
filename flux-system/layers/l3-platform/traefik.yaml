@@ -27,6 +27,10 @@ spec:
       namespaced: true
     providers:
       kubernetesCRD:
+        # IngressRoutes reference the shared cloudflare-aop TLSOption in the
+        # traefik namespace (l6-routes/cloudflare-aop). Without this, Traefik
+        # drops those routers.
+        allowCrossNamespace: true
         namespaces:
           - adguard-home-k8s
           - attic-k8s

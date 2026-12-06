@@ -5,10 +5,24 @@
 #          93:15:7C:C7:B2:DA:08:F7:6F:FB:B2:D1:F2:F1:C9:D2).
 # No private key ever belongs in this directory or in the cluster.
 #
-# Traefik reads a TLSOption's CA Secret from the TLSOption's own namespace, and
-# allowCrossNamespace is disabled, so an IngressRoute can only use a TLSOption
-# in its own namespace. Every namespace that serves a Cloudflare-proxied
-# hostname therefore gets its own copy of the CA Secret and the TLSOption.
+# There is ONE TLSOption and ONE CA Secret, both in the traefik namespace, and
+# every Cloudflare-proxied IngressRoute references it as
+# {name: cloudflare-aop, namespace: traefik}. This needs
+# providers.kubernetesCRD.allowCrossNamespace in l3-platform/traefik.yaml.
+#
+# Do not split it into one TLSOption per namespace again. Traefik answers
+# HTTP 421 Misdirected Request when the TLS options chosen by a connection's
+# SNI differ from those of the router matched by the request's Host, and
+# per-namespace copies are distinct options to Traefik. With one copy per
+# namespace, about half of the proxied requests got 421. The suspected trigger
+# is Cloudflare reusing an origin connection for several hostnames under the
+# wildcard certificate. That is inferred, not confirmed by request-level logs.
+# One shared option means the protected hosts cannot disagree on TLS options.
+#
+# Every protected IngressRoute must set namespace: traefik explicitly. Flux
+# does not prune (prune: false), so the old per-namespace cloudflare-aop
+# TLSOptions and CA Secrets may still exist in the cluster, and a reference
+# without a namespace would bind to the stale copy in the route's namespace.
 #
 # Stage 1 (VerifyClientCertIfGiven): a connection without a client certificate
 # is still accepted, but a certificate that does not chain to this CA fails the
@@ -28,32 +42,7 @@ generatorOptions:
   disableNameSuffixHash: true
 secretGenerator:
   - name: cloudflare-aop-client-ca
-    namespace: adguard-home-k8s
-    type: Opaque
-    files:
-      - ca.crt=rootca.crt
-  - name: cloudflare-aop-client-ca
-    namespace: attic-k8s
-    type: Opaque
-    files:
-      - ca.crt=rootca.crt
-  - name: cloudflare-aop-client-ca
-    namespace: commafeed-k8s
-    type: Opaque
-    files:
-      - ca.crt=rootca.crt
-  - name: cloudflare-aop-client-ca
-    namespace: metrics-k8s
-    type: Opaque
-    files:
-      - ca.crt=rootca.crt
-  - name: cloudflare-aop-client-ca
-    namespace: nextcloud-k8s
-    type: Opaque
-    files:
-      - ca.crt=rootca.crt
-  - name: cloudflare-aop-client-ca
-    namespace: vaultwarden-k8s
+    namespace: traefik
     type: Opaque
     files:
       - ca.crt=rootca.crt

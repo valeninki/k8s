@@ -25,3 +25,4 @@ spec:
     secretName: wildcard-valentinus.dev-tls
     options:
       name: cloudflare-aop
+      namespace: traefik
