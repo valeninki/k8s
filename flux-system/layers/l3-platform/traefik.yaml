@@ -68,18 +68,10 @@ spec:
           enabled: true
           # Advertise the public port in Alt-Svc, not the container port 8443.
           advertisedPort: 443
-    # Prefer m1, but do not require it: a hard pin left the only ingress
-    # replica unschedulable while m1 was cordoned and NotReady.
-    affinity:
-      nodeAffinity:
-        preferredDuringSchedulingIgnoredDuringExecution:
-          - weight: 100
-            preference:
-              matchExpressions:
-                - key: kubernetes.io/hostname
-                  operator: In
-                  values:
-                    - m1
+    # Require m1: the Cloudflare-proxied origin records point at m1, and only
+    # Traefik's hostPorts answer 80/443 there. Without m1, Traefik is Pending.
+    nodeSelector:
+      kubernetes.io/hostname: m1
     tolerations:
       - key: node-role.kubernetes.io/master
         operator: Exists
