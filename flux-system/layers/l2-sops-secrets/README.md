@@ -31,6 +31,7 @@ repository root.
 | `metrics-k8s` | `vm-grafana` | `admin-user`, `admin-pass`, `ldap-toml` | `metrics/` |
 | `commafeed-k8s` | `commafeed-postgresql` | `database`, `username`, `password` | `commafeed/` |
 | `vaultwarden-k8s` | `vaultwarden-postgresql` | `database`, `username`, `password` | `vaultwarden/` |
+| `attic-k8s` | `attic-secret` | `ATTIC_SERVER_TOKEN_RS256_SECRET_BASE64`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | `attic/` |
 
 The `wildcard-valentinus.dev-tls` Secret is issued by cert-manager in
 `traefik` and copied to the application namespaces by reflector.
