@@ -23,6 +23,10 @@ spec:
     remediation:
       retries: 0
   values:
+    # TEMPORARY 421 diagnostic: Traefik logs snicheck TLS option mismatches
+    # only at DEBUG. Revert this block after the bounded test window.
+    log:
+      level: DEBUG
     rbac:
       namespaced: true
     providers:
