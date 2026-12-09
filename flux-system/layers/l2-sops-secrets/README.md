@@ -51,5 +51,5 @@ The `wildcard-valentinus.dev-tls` Secret is issued by cert-manager in
 Flux never takes over its data). Reflector mirrors it to `forgejo-k8s/cluster-key`
 for the CloudNativePG Barman Cloud plugin; do not create that copy by hand.
 Applied by hand with `kubectl apply` after `kubectl apply -k longhorn/`, that
-file deletes the Secret's data; recovery step 3 in
+file deletes the Secret's data; recovery step 5 in
 [DISASTER-RECOVERY.md](../../DISASTER-RECOVERY.md) shows the safe order.

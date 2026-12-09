@@ -8,7 +8,7 @@
 | 1 | Forgejo repositories (`gitea-shared-storage`) | Longhorn `backup-daily-critical-keep14` + `backup-weekly-keep4` | daily 02:00, Sunday 01:00 | 14 daily + 4 weekly |
 | 1 | Vaultwarden data and PostgreSQL (`vaultwarden-data-pvc`, `database-vaultwarden-postgresql-0`) | Longhorn `backup-daily-critical-keep14` + weekly | daily 02:00, Sunday 01:00 | 14 daily + 4 weekly |
 | 2 | Nextcloud files and PostgreSQL (`nextcloud-nextcloud`, `data-nextcloud-postgresql-0`) | Longhorn `backup-daily-standard-keep7` + weekly | daily 02:30, Sunday 01:00 | 7 daily + 4 weekly |
-| 2 | AdGuard Home, CommaFeed (files and PostgreSQL), Jellyfin config, Grafana, Forgejo database volume (secondary copy) | Longhorn `backup-weekly-keep4` | Sunday 01:00 | 4 weekly |
+| 2 | AdGuard Home, CommaFeed (files and PostgreSQL), Jellyfin config, Grafana, Forgejo database volume (secondary copy, not restored by the recovery order; see "Forgejo database volumes") | Longhorn `backup-weekly-keep4` | Sunday 01:00 | 4 weekly |
 | 3 | Forgejo runner data | Longhorn `backup-weekly-keep4` (labels in `l5-applications/forgejo-runner.yaml`) | Sunday 01:00 | 4 weekly |
 | 3 | VictoriaMetrics TSDB | Longhorn `backup-weekly-keep4` (labels set on the Longhorn volume only, not in Git) | Sunday 01:00 | 4 weekly |
 | 3 | Attic metadata and cache signing keys (`attic-data`) | none; see "Attic after recovery" | - | - |
@@ -77,22 +77,97 @@ While the cluster runs, the live Secrets and Forgejo's `app.ini` still hold
 these values, so a missing copy can still be made. After losing the cluster,
 only the copies made before remain.
 
+### Status on 2026-12-09
+
+Recovery is not assured while any row below is not confirmed. "Stated"
+means this document says a copy exists, but it was not read back for the
+2026-12-09 audit; "unknown" means no copy is recorded anywhere.
+
+| Material | Needed for | Copy outside the cluster | Status | If it is lost |
+|----------|------------|--------------------------|--------|---------------|
+| Garage key for the backups (`longhorn/.garage-creds.env`, Secret `cluster-key`) | step 1.3, then every Longhorn restore and the database recovery | on the ThinkPad ("Where backups live") | stated | no backup on `pi` can be read until a key with access to `cluster-backup` exists again; making one needs Garage admin on `pi`, which this repository does not describe |
+| The other env files of step 1.3 and the manual Secrets | step 1.3 | not recorded | unknown | each has to be created again; what a new value breaks was not assessed per Secret |
+| Longhorn backups and the CloudNativePG archive | steps 3 to 6 | `pi`, a single copy | tested once: on 2026-12-05 a one-time backup of `gitea-shared-storage` and a point-in-time recovery of the database were restored ("Verified restores"); no recurring backup and no other volume was restored | the data of every volume without a usable backup |
+| Forgejo `SECRET_KEY` | decrypting Actions secrets, TOTP, webhook and mirror credentials | the Longhorn backups of `gitea-shared-storage` | unverified: the volume restores, but whether its `app.ini` sets the key, and whether a restored Forgejo decrypts with it, was never checked | cannot be regenerated: a new key leaves all of that data unreadable ("Forgejo secrets after recovery") |
+| Attic JWT signing key (`attic/.token.env`) | `attic-secret` | none confirmed | unknown | generate a new key; every issued token stops working |
+| Attic tokens | their holders; steam-tui's CI keeps one as the Actions secret `ATTIC_TOKEN` | `ATTIC_TOKEN` is in the Forgejo database, so in the CloudNativePG archive on `pi`; other holders' copies are not recorded | usable only if Forgejo has its original `SECRET_KEY` and Attic its original JWT key | issue new ones ("Attic after recovery", step 4) |
+| Attic Garage key (`attic/.s3.env`) | `attic-secret` | none confirmed | unknown | create a new key in Garage on `pi` |
+| Attic cache signing keypairs | signing what the cache serves | none known: they are kept in `attic-data`, which has no backup labels in this repository; the backup store was not checked for a backup labelled on the volume only | unknown, none expected | the recreated cache gets a new keypair; clients must trust its public key |
+
 ## Recovery order after losing the cluster
 
-Flux fetches this repository from the in-cluster Forgejo, so it cannot deploy
-anything until Forgejo is back. Work from a local clone of this repository
-and run the commands below from its root.
+Flux fetches this repository from the in-cluster Forgejo
+(`forgejo-ssh.forgejo-k8s.svc.cluster.local` in `gotk-sync.yaml`), so it
+cannot deploy anything until Forgejo is back, and the Git remote of a
+workstation (`git.valentinus.dev`) reaches Forgejo through objects of
+`l6-routes`. Until step 10 the layers are applied by hand from a local
+clone of this repository. Their `dependsOn` and `wait` settings act only
+once Flux runs them, so the check at the end of each step replaces them:
+start a step only after the previous step's check passed. If a check fails, stop, fix the cause and repeat that step; the
+table says which steps can be repeated.
 
-1. Rebuild the cluster, then create the namespaces and the bootstrap Secrets
-   as described in "Recovery step 1: namespaces and Secrets" below.
-2. In the local clone, switch `layers/l4-prerequisites/forgejo-db.yaml` from
-   `bootstrap.initdb` to `bootstrap.recovery` (see "Forgejo database
-   recovery" below). Set `recoveryTarget.targetTime` to the
-   `backupCreatedAt` of the `gitea-shared-storage` backup you will restore, so
-   the database and the repositories describe the same moment. Commit it.
-3. Apply `l1`, `l3` and `l4` from the local clone, each layer after the
-   previous one is ready (`l2-namespaces` was applied in step 1;
-   `l2-sops-secrets` is empty):
+Run the commands in a POSIX shell from the root of the local clone, with
+`kubectl` pointed at the new cluster. `<...>` marks a value you supply.
+
+### Before you start
+
+None of this is in the repository; confirm each point first.
+
+- The material in "Before a disaster" is at hand.
+- The nodes are named `m1`, `w1` and `w2`. Workloads select nodes by
+  `kubernetes.io/hostname` (`grep -rn kubernetes.io/hostname
+  flux-system/layers/` lists them): Traefik needs `m1`, Forgejo and
+  `forgejo-db` need `w2`.
+- The public address in the `externalIPs` of
+  `layers/l3-platform/traefik.yaml` and
+  `layers/l6-routes/forgejo-ssh-public-service.yaml` reaches the cluster as
+  before, and the DNS records, which are kept in Cloudflare and not here,
+  still point at it.
+- Step 9 needs TCP port 22 of `git.valentinus.dev` to reach the Forgejo
+  pod, which this repository does not ensure on its own:
+  - the name must resolve to that address directly, because Cloudflare's
+    proxy does not carry SSH;
+  - the provider firewall must let port 22 through;
+  - the Service sets `externalTrafficPolicy: Local`. kube-proxy in iptables
+    mode (v1.37 source) drops outside traffic for the address on a node
+    without a Forgejo pod. Forgejo runs on `w2`, while the comment in
+    `traefik.yaml` says public traffic for the address arrives on `m1`.
+    Neither the dataplane in use nor how port 22 reached Forgejo before the
+    loss is recorded here.
+
+  Confirm that it still works as before. If it does not, step 9 stops at
+  the first `git ls-remote` before anything is pushed.
+- Your SSH key is registered in Forgejo for a user with write access to
+  `valeninki/k8s`. The restored database holds the keys of before the loss.
+- The local clone's `origin` is
+  `ssh://git@git.valentinus.dev/valeninki/k8s.git` (`SSH_DOMAIN` and
+  `SSH_PORT` in `layers/l5-applications/forgejo.yaml`, repository path from
+  `gotk-sync.yaml`), and its `k0s` branch holds every commit to keep.
+- Garage on `pi` is reachable from the nodes ("Where backups live").
+
+### Dependencies between the steps
+
+| Step | Needs | Creates | Check | Repeat |
+|------|-------|---------|-------|--------|
+| 1 | an empty cluster, the env files | Flux controllers and CRDs, the namespaces, the bootstrap Secrets | 1.2 and 1.4 | yes |
+| 2 | 1 | `l1`, the Helm sources, Longhorn with its backup target, the `l3-platform` controllers | `wait`, backup target available | yes; a failed install needs the forced attempt of step 2 |
+| 3 | 2 | nothing | a `Completed` backup for each PVC to restore | yes |
+| 4 | 3 | a local commit on `k0s` with `bootstrap.recovery` | branch and `git log` | until step 5.2; after that only as "If the database recovery fails" describes |
+| 5 | 2 and 4 | the `forgejo-k8s` copy of `cluster-key` (5.1), then the rest of `l4`, including the Cluster `forgejo-db` and its PVC `forgejo-db-1` (5.2) | the copy before 5.2; the database's content and WAL archiving (5.3) | yes; the recovery itself runs once per Cluster object |
+| 6 | 3 | the restored Longhorn volumes with their PVs and PVCs | restore started and finished, PVC `Bound` | each restore once; the checks yes |
+| 7 | the checks of 5.3 and 6 | the applications (`l5`) | `forgejo` HelmRelease `Ready` on the restored PVC | yes; a failed install needs the forced attempt of step 2 |
+| 8 | 7 | nothing | the repositories on disk match the database; `app.ini` was kept | yes |
+| 9 | 8, the network points and SSH key above | the Service `forgejo-ssh-public`, the pushed step 4 commit | host key matches the pin, Forgejo's `k0s` equals the local one | yes |
+| 10 | 9, `forgejo-flux-runtime` | the `flux-system` GitRepository and the layer Kustomizations | revision is the pushed commit, all `Ready` | yes |
+| 11 to 14 | 10 | follow-up work | as described there | as described there |
+
+### Steps
+
+1. **Namespaces and Secrets.** Follow "Recovery step 1: namespaces and
+   Secrets" below.
+
+2. **Platform.** Apply `l1` and `l3`; `l2-namespaces` was applied in step 1,
+   and `l2-sops-secrets` is empty.
 
    ```sh
    kubectl apply -k flux-system/layers/l1-node-network/
@@ -102,63 +177,336 @@ and run the commands below from its root.
    kubectl -n flux-system wait helmrelease/longhorn --for=condition=Ready --timeout=20m
    kubectl apply -k flux-system/layers/l3-platform/
    kubectl -n flux-system wait helmrelease --all --for=condition=Ready --timeout=20m
-   kubectl -n longhorn-system annotate secret cluster-key kubectl.kubernetes.io/last-applied-configuration-
-   kubectl apply -k flux-system/layers/l4-prerequisites/
-   kubectl -n longhorn-system annotate secret cluster-key kubectl.kubernetes.io/last-applied-configuration-
-   kubectl apply -k longhorn/
+   kubectl -n longhorn-system get backuptargets.longhorn.io
+   ```
+
+   Expected: the rollout and both `wait` commands succeed, and the backup
+   target is listed with `AVAILABLE` `true`.
+
+   Every HelmRelease here sets `install.remediation.retries: 0`, so a failed
+   install stays failed: applying the layer again does not retry it, because
+   the object does not change. After fixing the cause, request one new
+   attempt as the helm-controller v1.7.2 documentation describes
+   ("Forcing a release"), then repeat the `wait`. This applies to step 7
+   too:
+
+   ```sh
+   TOKEN="$(date +%s)" &&
+     kubectl -n flux-system annotate --field-manager=flux-client-side-apply --overwrite helmrelease/<name> \
+       "reconcile.fluxcd.io/requestedAt=$TOKEN" "reconcile.fluxcd.io/forceAt=$TOKEN"
+   ```
+
+3. **Choose the backups.** Longhorn lists the backups it finds on `pi` as
+   `backups.longhorn.io` objects, each with the namespace and PVC it was
+   taken from (`KubernetesStatus`, as JSON). This command only reads:
+
+   ```sh
+   kubectl -n longhorn-system get backups.longhorn.io \
+     -o custom-columns=VOLUME:.status.volumeName,SNAPSHOT:.status.snapshotCreatedAt,STATE:.status.state,FROM:.status.labels.KubernetesStatus
+   ```
+
+   Expected: `Completed` backups whose `FROM` names each PVC of the table
+   below; while Longhorn is still reading the backup target, repeat after a
+   few minutes. `SNAPSHOT` is the moment a backup's data is from (Longhorn
+   1.13.0 `snapshotCreatedAt`); the upload finishes later, at
+   `backupCreatedAt`, which is not the data's moment. For each application
+   take the backups of one backup run (adjacent `SNAPSHOT` values), and note
+   the `VOLUME` of each. For `forgejo-k8s/gitea-shared-storage`, take a
+   backup whose `SNAPSHOT` is at least 30 minutes (`archive_timeout`) before
+   the cluster was lost, so that the WAL archive reaches that moment, and
+   note that `SNAPSHOT`: it is the database target time of step 4, as in the
+   2026-12-05 test ("Verified restores").
+
+   Restore exactly these PVCs, the ones `layers/l7-backup/longhorn-volume-groups.yaml`
+   lists except `forgejo-db-1`, plus `forgejo-runner-data`:
+
+   | Namespace | PVC | Name in `layers/l7-volumes` |
+   |-----------|-----|-----------------------------|
+   | `forgejo-k8s` | `gitea-shared-storage` | `pvc-1d55d063-4b64-4cbd-8e46-015c77cf729e` |
+   | `vaultwarden-k8s` | `vaultwarden-data-pvc` | `pvc-69e423ed-46d7-4076-b37d-86b7dfa93a68` |
+   | `vaultwarden-k8s` | `database-vaultwarden-postgresql-0` | `pvc-2db9d661-87cb-4e76-8799-3ae94fbd15c3` |
+   | `nextcloud-k8s` | `nextcloud-nextcloud` | - |
+   | `nextcloud-k8s` | `data-nextcloud-postgresql-0` | - |
+   | `nextcloud-k8s` | `jellyfin-config` | `pvc-213b0e93-54ce-4564-9db2-8d3527549fdc` |
+   | `adguard-home-k8s` | `adguard-home-data-pvc` | - |
+   | `commafeed-k8s` | `commafeed-data-pvc` | - |
+   | `commafeed-k8s` | `database-commafeed-postgresql-0` | `pvc-815cc13c-6623-4178-8b64-eaa6d4a30552` |
+   | `metrics-k8s` | `victoria-metrics-grafana` | `pvc-4d8bd367-c061-4a10-8c6b-5d2c9bef6542` |
+   | `forgejo-k8s` | `forgejo-runner-data` (Tier 3, weekly) | `pvc-abeb14e0-f9b5-4fdf-a806-0f7194065037` |
+
+   `forgejo-runner-data` may start empty instead; see the `l7-volumes` note
+   in step 6. Never restore a backup whose `FROM` names `forgejo-k8s` and
+   `forgejo-db-1`: that is the secondary copy of the database (see "Forgejo
+   database volumes").
+
+4. **Database target.** In the local clone, on the branch `k0s` (the branch
+   in `gotk-sync.yaml`), switch `layers/l4-prerequisites/forgejo-db.yaml`
+   from `bootstrap.initdb` to `bootstrap.recovery` as "Forgejo database
+   recovery" shows, with `recoveryTarget.targetTime` set to the `SNAPSHOT`
+   value noted in step 3, so that the database and the repositories
+   describe the same moment. Commit it; step 9 pushes it.
+
+   ```sh
+   git rev-parse --abbrev-ref HEAD
+   git log -1 --stat
+   ```
+
+   Expected: `k0s`, then the new commit, which changes only
+   `flux-system/layers/l4-prerequisites/forgejo-db.yaml`. A commit on
+   another branch is never pushed, and Flux would then apply `initdb` and
+   the old `serverName` again in step 10. CloudNativePG reads `bootstrap`
+   only when it creates the first instance, so the file must be right
+   before step 5.2.
+
+5. **`cluster-key` and `l4`.**
+
+   5.1 Give `cluster-key` its reflector annotations, so that the copy in
+   `forgejo-k8s`, which the database recovery reads, exists before the
+   Cluster does:
+
+   ```sh
+   kubectl -n longhorn-system annotate secret cluster-key kubectl.kubernetes.io/last-applied-configuration- &&
+     kubectl apply -f flux-system/layers/l4-prerequisites/forgejo-db-backup.yaml &&
+     kubectl -n longhorn-system annotate secret cluster-key kubectl.kubernetes.io/last-applied-configuration- &&
+     kubectl apply -k longhorn/
    kubectl -n longhorn-system get secret cluster-key
    kubectl -n forgejo-k8s get secret cluster-key
    ```
 
-   The two `annotate` commands protect `cluster-key`.
-   `l4-prerequisites/forgejo-db-backup.yaml` contains a `cluster-key` with
-   annotations only, which Flux merges into the existing Secret
-   (`kustomize.toolkit.fluxcd.io/ssa: Merge`). `kubectl apply` instead
-   deletes every field that is in the object's
-   `kubectl.kubernetes.io/last-applied-configuration` annotation but missing
-   from the applied file (`--server-side` too, once it has taken over the
-   fields of the earlier client-side apply). After `kubectl apply -k
-   longhorn/` in step 1, that would delete the Secret's data. Removing the
-   annotation first leaves nothing to delete; applying `longhorn/` again
-   afterwards records its configuration again, so a later `kubectl apply -k
-   longhorn/` keeps the reflector annotations.
+   Expected: both `get` commands show `DATA` `3`. Reflector makes the
+   `forgejo-k8s` copy; repeat the last command until it appears. The file
+   also creates the ObjectStore `forgejo-db-backup` and the ScheduledBackup
+   `forgejo-db-daily`; the backup it requests at once waits for the Cluster
+   (CloudNativePG retries every 30 seconds).
 
-   The `kubectl apply` after each `annotate` warns that
-   `secrets/cluster-key` is missing the
+   5.2 Apply the whole layer. It creates the Cluster `forgejo-db`, which
+   starts the database recovery:
+
+   ```sh
+   kubectl -n longhorn-system annotate secret cluster-key kubectl.kubernetes.io/last-applied-configuration- &&
+     kubectl apply -k flux-system/layers/l4-prerequisites/ &&
+     kubectl -n longhorn-system annotate secret cluster-key kubectl.kubernetes.io/last-applied-configuration- &&
+     kubectl apply -k longhorn/
+   kubectl -n longhorn-system get secret cluster-key
+   kubectl -n forgejo-k8s get secret cluster-key
+   ```
+
+   Expected: `DATA` `3` for both.
+
+   Why the `annotate` commands: `l4-prerequisites/forgejo-db-backup.yaml`
+   contains `cluster-key` with annotations only. Flux merges them into the
+   existing Secret (`kustomize.toolkit.fluxcd.io/ssa: Merge`, which also
+   stops Flux from removing the `kubectl.kubernetes.io/last-applied-configuration`
+   annotation). Client-side `kubectl apply` (checked against the source of
+   kubectl 1.37.2) instead deletes exactly the fields that are in that
+   annotation but not in the applied file (`--server-side` too, once it has
+   taken over the fields of the earlier client-side apply). After `kubectl
+   apply -k longhorn/` the annotation holds the data, so applying the
+   annotations-only file deletes the data. Without the annotation, `kubectl
+   apply` only adds and changes fields and records the annotation anew;
+   removing an absent annotation succeeds and changes nothing. In each
+   block, the first `annotate` makes the `l4` apply purely additive. The
+   second `annotate` and `kubectl apply -k longhorn/` record the `longhorn/`
+   configuration again: they are not needed to keep the data, but without
+   them the next `kubectl apply -k longhorn/`, for example to change the
+   key, would remove the reflector annotations.
+
+   `&&` runs each command only if the one before it succeeded; on separate
+   lines, a failed `annotate` followed by a successful `apply` would delete
+   the data. If a block stops, fix the cause and run the whole block again:
+   from any state, a block deletes nothing. Both `kubectl apply` commands
+   warn that `secrets/cluster-key` is missing the
    `kubectl.kubernetes.io/last-applied-configuration` annotation; that is
-   expected. If a command fails, fix the cause and run the whole block
-   again. Never run `kubectl apply -k flux-system/layers/l4-prerequisites/`
-   on its own after `kubectl apply -k longhorn/`: it deletes the data. Run
-   the whole block again to restore it; `kubectl apply -k longhorn/` alone
-   would restore the data but remove the annotations.
+   expected. Never apply `l4-prerequisites/` or `forgejo-db-backup.yaml`
+   with `kubectl` without the `annotate` before it: after `kubectl apply -k
+   longhorn/` that deletes the data. Running the whole block again restores
+   it; `kubectl apply -k longhorn/` alone restores the data but removes the
+   annotations.
 
-   Both `get` commands must show `DATA` `3`. The `forgejo-k8s` copy is made
-   by reflector, and the database recovery reads it; repeat the command until
-   it appears. In the Longhorn UI, check that the backup target is available
-   and lists the backup volumes.
-4. Restore the Tier 1 and Tier 2 volumes in the Longhorn UI ("Restore", then
-   "Create PV/PVC" with the original namespace and PVC name) before
-   `l5-applications` is applied; the Helm charts otherwise create new, empty
-   PVCs. Take each application's volumes from the same nightly run (adjacent
-   `backupCreatedAt` values). Forgejo must never start on an empty
-   `gitea-shared-storage`: it would write a new `app.ini` with a new
-   `SECRET_KEY` (see "Forgejo secrets after recovery").
-5. Apply `l5-applications` (`kubectl apply -k
-   flux-system/layers/l5-applications/`), check that Forgejo serves this
-   repository and push the local commits. Then run `kubectl apply -k
-   flux-system/`: it adds the `flux-system` GitRepository, which needs
-   `forgejo-flux-runtime`, and the layer Kustomizations, and Flux takes over
-   from the pushed commit, the one with `bootstrap.recovery`.
-6. In Forgejo, run the admin task "Garbage collect all repositories". It
-   rewrites commit-graph files; the 2026-12-05 test restore found one
-   repository whose commit-graph listed commits no longer in its object
-   store, while all objects were intact.
-7. Nextcloud: run `occ files:scan --all` in the Nextcloud pod.
-8. Check that Forgejo can still decrypt its Actions secrets (see "Forgejo
-   secrets after recovery"); step 4 of "Attic after recovery" depends on
-   the result.
-9. Tier 3 volumes can start empty. Attic then needs the steps in "Attic
-   after recovery".
+   5.3 Wait for the database and check what it holds. `Ready` only says
+   that PostgreSQL runs; the queries show which moment it contains:
+
+   ```sh
+   kubectl -n forgejo-k8s wait cluster/forgejo-db --for=condition=Ready --timeout=30m
+   kubectl -n forgejo-k8s get pvc -l cnpg.io/cluster=forgejo-db
+   kubectl -n forgejo-k8s exec forgejo-db-1 -c postgres -- psql -d forgejo -At \
+     -c 'select count(*), to_timestamp(max(updated_unix)) from repository' \
+     -c 'select to_timestamp(max(created_unix)) from action'
+   kubectl -n forgejo-k8s wait cluster/forgejo-db --for=condition=ContinuousArchiving --timeout=30m
+   ```
+
+   Expected: `condition met`; one PVC, `forgejo-db-1`, `Bound`; a non-zero
+   repository count, to compare in step 8, with the newest repository
+   update, and the newest action (an empty line if the `action` table is
+   empty), neither later than `targetTime`. A database that `initdb` created
+   empty fails the queries. The last `wait` prints `condition met` once
+   PostgreSQL archives WAL under the new `serverName`; if it times out, the
+   archive is not written (see "Checking that backups run" and "If the
+   database recovery fails"): stop. If the recovery fails, see "If the
+   database recovery fails".
+
+6. **Restore the volumes.** In the Longhorn UI, on the Backup page, restore
+   the backup chosen in step 3 for each PVC of its table, with "Use
+   Previous Name" ticked, so that the volume keeps the name it was backed up
+   from. Restore each backup once. Then, for each restored volume:
+
+   ```sh
+   kubectl -n longhorn-system get volumes.longhorn.io <volume> \
+     -o custom-columns=STARTED:.status.restoreInitiated,RESTORING:.status.restoreRequired,ROBUSTNESS:.status.robustness,NAMESPACE:.status.kubernetesStatus.namespace,PVC:.status.kubernetesStatus.pvcName
+   ```
+
+   Expected: `STARTED` `true` and `RESTORING` `false`, with the namespace
+   and PVC of the table. Repeat until then: Longhorn sets both fields to
+   `true` when the restore starts, and clears `RESTORING` only when the
+   volume is healthy, or degraded where its settings allow that (v1.13.0
+   source), so `RESTORING` `false` alone also shows before the restore has
+   started. If `ROBUSTNESS` shows `faulted`
+   while `RESTORING` stays `true`, the restore failed: stop; this document
+   has no tested way to retry it.
+
+   Once the restore has finished, use "Create PV/PVC" on the volume's entry
+   on the Volume page, with "Use Previous PVC" ticked, which takes the
+   namespace and the PVC name recorded in the backup. Then:
+
+   ```sh
+   kubectl -n <namespace> get pvc <pvc>
+   ```
+
+   Expected: `Bound`, with `VOLUME` `<volume>`. Step 7 must not start until
+   every volume of the table has passed both checks.
+
+   Backups taken after the recovery go to the same backup volumes as the
+   backups from before the loss (the Longhorn UI says so when the restored
+   volume keeps the old name). Whether the recurring jobs' retention also
+   counts the old backups was not checked; assume it does. Then, once Flux
+   applies `l7-backup` in step 10, the backups from before the loss can be
+   gone after 7 or 14 daily runs (`keep7`, `keep14`) or 4 weekly runs
+   (`keep4`), depending on the volume's groups in "What is protected".
+   Finish checking the restored data (steps 8 to 13) well before that.
+
+   `layers/l7-volumes` names Longhorn volumes by their names before the
+   loss. Flux applies it in step 10 with `ssa: Merge`, which still creates
+   an object that does not exist, and Longhorn's admission webhook (v1.13.0
+   source) gives a Volume without a size the minimum size of 2 MiB. "Use
+   Previous Name" keeps the names it lists. If `forgejo-runner-data` starts
+   empty instead, its new volume gets a new name, and `l7-volumes` creates an
+   empty 2 MiB volume as `pvc-abeb14e0-f9b5-4fdf-a806-0f7194065037` (not
+   tested).
+
+7. **Applications.** Only after the checks of steps 5.3 and 6 passed:
+
+   ```sh
+   kubectl apply -k flux-system/layers/l5-applications/
+   kubectl -n flux-system wait helmrelease/forgejo --for=condition=Ready --timeout=30m
+   kubectl -n forgejo-k8s get pvc gitea-shared-storage
+   ```
+
+   Expected: `condition met`, and the PVC still `Bound` to the volume
+   restored in step 6.
+
+   Nothing else keeps Forgejo from starting too early: the `forgejo`
+   HelmRelease depends only on the `longhorn`, `cloudnative-pg` and
+   `traefik` HelmReleases. Without a `gitea-shared-storage` PVC, the chart
+   (17.3.3, `persistence.create`) creates an empty one, and its
+   `init-app-ini` container writes an `app.ini` with a new `SECRET_KEY`;
+   whatever Forgejo encrypts with that key until the volume is restored
+   cannot be read afterwards. With the PVC restored, `init-app-ini`
+   keeps the existing `app.ini`, and helm-controller (v1.7.2: Helm 4
+   server-side apply, `disableTakeOwnership: false`) takes over the existing
+   PVC instead of creating one; this was read from the source, not tested.
+   While `forgejo-db-rw` does not answer, the `configure-gitea` container
+   fails `gitea migrate` and the pod retries. In normal operation
+   `l5-applications` waits for `l4-prerequisites`, whose `wait: true`
+   includes the Cluster `forgejo-db`, but neither knows about Longhorn
+   restores. That model is unchanged; Flux runs no layer before step 10.
+
+8. **Check Forgejo's data.**
+
+   ```sh
+   kubectl -n forgejo-k8s exec deploy/forgejo -c forgejo -- \
+     find /data/git/gitea-repositories -mindepth 2 -maxdepth 2 -type d -name '*.git' ! -name '*.wiki.git' | wc -l
+   kubectl -n forgejo-k8s logs deploy/forgejo -c init-app-ini | grep 'An app.ini file already exists'
+   ```
+
+   Expected: the repository count of step 5.3, and the line `An app.ini
+   file already exists. To prevent overwriting secret keys, these settings
+   are dropped and remain unchanged:` (the chart lists the names of the kept
+   settings after it, never their values). A different count means the
+   database and `gitea-shared-storage` describe different moments: stop and
+   find out why. A missing line means that `init-app-ini` found no `app.ini`
+   and wrote a new `SECRET_KEY`: stop. The line shows only what the last run
+   of `init-app-ini` found, so it confirms the restored `app.ini` only
+   together with the PVC check of step 7.
+
+9. **Reach Forgejo and push.** The push needs Forgejo's SSH port from
+   outside the cluster, which only the Service `forgejo-ssh-public` of
+   `l6-routes` provides. Apply that one file; the rest of `l6-routes` waits
+   for Flux in step 10. Then check the server against the host key pinned in
+   this repository (it is kept in `/data/ssh` on `gitea-shared-storage`) and
+   push the step 4 commit:
+
+   ```sh
+   kubectl apply -f flux-system/layers/l6-routes/forgejo-ssh-public-service.yaml
+   kh=$(mktemp)
+   sed -n 's/^ *forgejo-ssh\.forgejo-k8s\.svc\.cluster\.local /git.valentinus.dev /p' \
+     flux-system/layers/l5-applications/forgejo-ssh-known-hosts.yaml >"$kh"
+   wc -l <"$kh"
+   export GIT_SSH_COMMAND="ssh -o ConnectTimeout=15 -o UserKnownHostsFile=$kh -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no"
+   git ls-remote origin refs/heads/k0s
+   git push origin k0s
+   git rev-parse k0s
+   git ls-remote origin refs/heads/k0s
+   ```
+
+   Expected: `wc` prints `1`; the first `ls-remote` prints one commit id
+   with `refs/heads/k0s`; the push is a fast-forward, or reports `Everything
+   up-to-date` when repeated; `rev-parse` and the second `ls-remote` print
+   the same commit id, the one of step 4 or a later one that contains it.
+   Different ids mean that Forgejo's `k0s` lacks the step 4 commit: stop,
+   since Flux would apply `initdb` and the old `serverName` in step 10. A
+   host key error means that the server is not
+   the restored Forgejo or that its host key was not restored: stop, and
+   never accept another key. If the push is rejected as non-fast-forward, the
+   restored repository has commits the clone lacks: `git fetch origin`,
+   rebase the step 4 commit onto `origin/k0s` and push again; never
+   force-push.
+
+   The file is the same object that Flux applies with `l6-routes` (that
+   kustomization only lists it), and Flux takes it over in step 10. It is a
+   plain TCP Service to Forgejo's own SSH server and does not pass Traefik,
+   Cloudflare or the `cloudflare-aop` TLS option. The HTTPS route
+   (`l6-routes/forgejo.yaml`) is not needed for the push.
+
+10. **Flux takes over.**
+
+    ```sh
+    kubectl apply -k flux-system/
+    kubectl -n flux-system wait gitrepository/flux-system --for=condition=Ready --timeout=10m
+    kubectl -n flux-system get gitrepository flux-system -o custom-columns=REVISION:.status.artifact.revision
+    kubectl -n flux-system wait kustomization --all --for=condition=Ready --timeout=60m
+    ```
+
+    Expected: the GitRepository is `Ready`, its revision is `k0s@sha1:`
+    followed by the commit id that `git rev-parse k0s` printed in step 9,
+    and then every Kustomization is `Ready`. The
+    GitRepository needs `forgejo-flux-runtime` (step 1.3): Forgejo must
+    accept its key, and its `known_hosts` must hold the restored host key.
+    `l5-applications` is `Ready` only once every application is, Attic
+    included (see "Attic after recovery"), and `l6-routes`, `l7-backup` and
+    `l7-volumes` wait for it.
+
+11. In Forgejo, run the admin task "Garbage collect all repositories". It
+    rewrites commit-graph files; the 2026-12-05 test restore found one
+    repository whose commit-graph listed commits no longer in its object
+    store, while all objects were intact.
+12. Nextcloud: run `occ files:scan --all` in the Nextcloud pod.
+13. Check that Forgejo can still decrypt its Actions secrets (see "Forgejo
+    secrets after recovery"); step 4 of "Attic after recovery" depends on
+    the result.
+14. Tier 3: the VictoriaMetrics TSDB is not restored by this order and
+    starts empty; its weekly backups stay in the backup store. `attic-data`
+    has no backup configured in this repository and starts empty; Attic
+    then needs the steps in "Attic after recovery".
 
 Longhorn backups of different volumes are taken minutes apart and are
 crash-consistent per volume only. Vaultwarden, Nextcloud and CommaFeed
@@ -183,12 +531,12 @@ can be repeated safely.
 | `vaultwarden/` | `vaultwarden-postgresql` | `vaultwarden-k8s` | `l2-namespaces` | `l5` |
 | `attic/` | `attic-secret` | `attic-k8s` | `l2-namespaces` | `l5` |
 | manual | `forgejo-runner-secret`, `flake-bot-deploy-key`, `shark-renovate-token`, `shark-github-token` | `forgejo-k8s` | `l2-namespaces` | `l5` |
-| manual | `forgejo-flux-runtime` | `flux-system` | `gotk-components.yaml` | step 5 |
+| manual | `forgejo-flux-runtime` | `flux-system` | `gotk-components.yaml` | step 10 |
 
 ### 1.1 Create the namespaces
 
 `flux-system/gotk-components.yaml` (the output of `flux install --export`)
-installs the Flux controllers and CRDs, which step 3 needs, and creates
+installs the Flux controllers and CRDs, which step 2 needs, and creates
 `flux-system`. `l2-namespaces` creates every other namespace of this
 repository. `kube-system` exists in every cluster.
 
@@ -290,6 +638,51 @@ Later recoveries must read from the new `serverName`. Retention no longer
 prunes the old `forgejo-db` archive; remove it once the new one has a
 recovery window you trust.
 
+### Forgejo database volumes
+
+Two copies of the database exist, and the recovery order restores one:
+
+| Copy | Kept in | Restored by | PVC after recovery |
+|------|---------|-------------|--------------------|
+| Primary: base backups and WAL | `s3://cluster-backup/cnpg/forgejo-db/` on `pi` | CloudNativePG `bootstrap.recovery`, step 5.2 | `forgejo-k8s/forgejo-db-1`, created by CloudNativePG with the label `cnpg.io/cluster: forgejo-db` |
+| Secondary: weekly Longhorn backups of the old `forgejo-db-1` volume | the Longhorn backups whose `KubernetesStatus` names `forgejo-k8s` and `forgejo-db-1` (step 3) | nothing in the recovery order | none |
+
+CloudNativePG names an instance's PVC after the instance, `forgejo-db-1`.
+When a PVC of that name already exists and is not being deleted, it uses
+that PVC instead of creating one (`createIfNotExists` in CloudNativePG
+1.30.2, the version of chart 0.29.2). A secondary copy restored under that
+name before step 5.2 would therefore become the volume the Barman restore
+writes to, with an outcome that was not checked; restored after step 5.2,
+"Create PV/PVC" fails because the name is taken. Step 3 leaves it out, and
+its backups stay in the backup store. Once Flux runs, `l7-backup` adds the
+backup labels to the new `forgejo-db-1`, whose volume has a new name. No
+procedure for recovering the database from the secondary copy exists or has
+been tested; if the primary cannot be used, work one out then, and never
+restore the copy as `forgejo-k8s/forgejo-db-1`.
+
+### If the database recovery fails
+
+CloudNativePG runs the recovery as the Job `forgejo-db-1-full-recovery`
+without setting its `backoffLimit`, so Kubernetes retries a failed attempt
+up to 6 times. If PostgreSQL logs `recovery ended before configured
+recovery target was reached`, the WAL archive does not reach `targetTime`:
+choose an earlier backup run in step 3. CloudNativePG uses `bootstrap` only
+when it creates the first instance, so changing `forgejo-db.yaml` after
+step 5.2 does not change the existing Cluster.
+
+Starting again means deleting the Cluster `forgejo-db` and the PVC
+`forgejo-db-1`, which hold only the failed attempt because step 6 never
+creates that PVC, and then repeating steps 4 and 5. In step 4, also give
+the `plugins` entry a `serverName` that no attempt has used yet, for
+example `forgejo-db-r2` instead of `forgejo-db-r1`. An attempt that got as
+far as archiving, or as the base backup that `forgejo-db-daily` requests
+at once (`immediate: true`), has written under its `serverName`. A
+recovered cluster checks that its archive destination is empty, and the
+Barman Cloud plugin then refuses to archive into one that is not
+(CloudNativePG 1.30.2 and plugin v0.16.0 source); the `ContinuousArchiving`
+check of step 5.3 would time out. Later recoveries read from the
+`serverName` that finally archives. This was not tested.
+
 ## Forgejo secrets after recovery
 
 Checked against Forgejo 17.0.2 (`image.tag` in
@@ -298,8 +691,8 @@ the `forgejo` OCIRepository in `sources.yaml`).
 
 | Material | Stored in | Restored by |
 |----------|-----------|-------------|
-| Actions secrets, TOTP secrets and other data encrypted with keys derived from `SECRET_KEY`; runner registration tokens | the `forgejo-db` database | the database recovery (steps 2 and 3) |
-| `[security] SECRET_KEY`, from which the encryption keys are derived | `app.ini` (`/data/gitea/conf/app.ini`) on `gitea-shared-storage` | the Longhorn restore (step 4) |
+| Actions secrets, TOTP secrets and other data encrypted with keys derived from `SECRET_KEY`; runner registration tokens | the `forgejo-db` database | the database recovery (steps 4 and 5) |
+| `[security] SECRET_KEY`, from which the encryption keys are derived | `app.ini` (`/data/gitea/conf/app.ini`) on `gitea-shared-storage` | the Longhorn restore (step 6) |
 | The registration token the runner uses | `forgejo-runner-secret` | step 1.3, from its off-cluster copy |
 | The runner's own credentials (`/data/.runner`) | `forgejo-runner-data` (Tier 3) | its weekly backup, or the runner registers again |
 
@@ -313,8 +706,8 @@ chart generated it at the first start and wrote it into `app.ini`; on later
 starts the chart rewrites `app.ini` but keeps its `SECRET_KEY`. Its only
 known copy is in `gitea-shared-storage` and
 that volume's backups, which all hold the same key unless `app.ini` was
-changed by hand. Restoring the volume before Forgejo starts (step 4) brings
-it back.
+changed by hand. Restoring the volume before Forgejo starts (steps 6 and 7)
+brings it back.
 
 When Forgejo cannot decrypt a secret, it logs `unable to decrypt
 secret[id=...,name=...]` (the name, never the value), and jobs that would
@@ -385,8 +778,8 @@ recovery.
 
 ## Attic after recovery
 
-`attic-data` has no backup, so a rebuilt server starts with an empty
-database: no caches and no cache keypairs. A cache's private key exists only
+`attic-data` has no backup configured in this repository, so a rebuilt
+server starts with an empty database: no caches and no cache keypairs. A cache's private key exists only
 in that database (the server never returns it) and `attic cache create`
 always generates a new one, so the recreated cache has a new keypair. The
 `nix-cache` bucket survives on Garage, but the new database does not know its
@@ -403,7 +796,7 @@ until removed by hand.
    status table says. Until the Secret exists the attic pod
    cannot start, `l5-applications` is not Ready, and `l6-routes` and `l7-*`
    wait for it.
-2. Once Flux has applied `l6-routes` (after recovery step 5), recreate the
+2. Once Flux has applied `l6-routes` (recovery step 10), recreate the
    cache through `https://cache.valentinus.dev/` with `attic cache create
    <server>:steam-tui` (private by default). This needs a token with
    create-cache permission for `steam-tui`; CI never creates the cache, and
