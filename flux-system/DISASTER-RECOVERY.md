@@ -69,6 +69,25 @@ for every daily volume (three `Error` backups each, with a timeout
 connecting to Garage), and so did the next base backup; the following runs
 completed.
 
+An `Error` backup records a failed attempt; it is not a restore point, and
+it stays. Longhorn 1.13.0 deletes failed backups by itself only while the
+setting `failed-backup-ttl` is above 0, and the running cluster had `0` on
+2026-12-10 (this repository does not set it). The recurring jobs' retention
+counts only completed backups, and an `Error` backup does not hold up the
+next run or a restore. The 15 `Error` backups of 2026-12-08 stopped at
+their first request to Garage, before anything was written there (their
+error messages and the Longhorn 1.13.0 source; the bucket itself was not
+inspected). Deleting
+such an object is not a cleanup of a record only: Longhorn then also
+deletes the backup in the backup store and collects its unused blocks, so
+it needs a decision of its own.
+
+`AVAILABLE` of the backup target (step 2) is not a current health signal
+on the running cluster: its `pollInterval` was `0s` on 2026-12-10 (see
+step 3), so Longhorn reads the target again only when asked, and
+`AVAILABLE` stayed `true` through the failure of 2026-12-08. Whether
+backups run shows only in the states above.
+
 If Garage is unreachable, PostgreSQL keeps unarchived WAL on the 8Gi
 `forgejo-db` volume: at `archive_timeout: 30min` that is about 0.85 GB a day,
 so the volume fills after roughly a week.
@@ -199,9 +218,10 @@ None of this is in the repository; confirm each point first.
   outside this repository and were not tested in a recovery. Step 9 checks
   what the cluster and DNS show before it pushes; routing and firewall show
   only as a timeout of the first `git ls-remote`. Any failed check stops
-  step 9 before anything is pushed. The checks need `dig`, and no
-  `/etc/hosts` entry may override the name, because ssh reads it and `dig`
-  does not.
+  step 9 before anything is pushed. The checks need `dig`, glibc's
+  `getent` (a Linux workstation) and OpenSSH. `dig` asks a DNS server,
+  while ssh resolves through the system's name service, which also reads
+  `/etc/hosts`; step 9 checks both views.
 - Your SSH key is registered in Forgejo for a user with write access to
   `valeninki/k8s`. The restored database holds the keys of before the loss.
 - The local clone's `origin` is
@@ -231,7 +251,7 @@ operation can leave behind.
 | 6 | 3 | restore each chosen backup once, then "Create PV/PVC" | the restored volumes, each PVC `Bound` to its volume | the volume columns; PVC `Bound` | the checks yes; each restore once | `ROBUSTNESS` `faulted` while `RESTORING` `true`, no volume after the restore was started, a namespace or PVC that differs from the table, or a PVC not `Bound` to its volume; see "Failure modes" |
 | 7 | every line of the gate at the start of step 7 | apply `l5` | the applications; `forgejo` `Ready` on the restored PVC | `wait`; the PVC's `VOLUME` | yes; a failed install needs the forced attempt of step 2 | `gitea-shared-storage` is not `Bound` to the volume restored in step 6 |
 | 8 | 7 | read the repositories and the `init-app-ini` log | the repository count of 5.3; the kept `app.ini` | the `find` count; the `init-app-ini` line | yes | the count differs, or the line is missing |
-| 9 | 8; the SSH key; the checks at the start of step 9 | apply the Service `forgejo-ssh-public`, push the step 4 commit | Forgejo's `k0s` equals the local `k0s` | the host key matches the pin; `rev-parse` equals the `ls-remote` of the push block | yes; never force-push | a check at the start of step 9 fails; `wc` does not print `1`; the first `ls-remote` fails, times out or prints nothing; a host key error; or the ids differ |
+| 9 | 8; the SSH key; the checks at the start of step 9 | apply the Service `forgejo-ssh-public`, push the step 4 commit | Forgejo's `k0s` equals the local `k0s` | the host key matches the pin; `rev-parse` equals the `ls-remote` of the push block | yes; never force-push | a check at the start of step 9 fails; `wc` does not print `1`; `ssh -G` prints another line or value; the first `ls-remote` fails, times out or prints nothing; a host key error; the push block prints a stop message; or the ids differ |
 | 10 | 9; `forgejo-flux-runtime`; a decision recorded at the end of step 6 for every restored volume, none of them "keep" | `kubectl apply -k flux-system/` | the GitRepository at the pushed commit; every Kustomization `Ready`; the recurring backup jobs start | revision; `wait` | yes | the revision differs from step 9, or a Kustomization does not become `Ready` |
 | 11 | 10 | Forgejo admin task "Garbage collect all repositories" | rewritten commit-graph files | none defined here | yes | none defined here |
 | 12 | 10 | `occ files:scan --all` | Nextcloud's file index matches the restored files | the command's exit status | yes | the command fails |
@@ -258,7 +278,8 @@ operation can leave behind.
    ```
 
    Expected: the rollout and both `wait` commands succeed, and the backup
-   target is listed with `AVAILABLE` `true`.
+   target is listed with `AVAILABLE` `true` and `LASTBACKUPAT` `5m0s` (the
+   poll interval; see step 3).
 
    Every HelmRelease here sets `install.remediation.retries: 0`, so a failed
    install stays failed: applying the layer again does not retry it, because
@@ -284,8 +305,16 @@ operation can leave behind.
 
    Expected: `Completed` backups whose `FROM` names each PVC of the table
    below; while Longhorn is still reading the backup target, repeat after a
-   few minutes. Longhorn 1.13.0 reads it every 300 seconds unless
-   `pollInterval` is set, which `layers/l3-storage/longhorn.yaml` does not. `SNAPSHOT` is the moment a backup's data is from (Longhorn
+   few minutes. Only `Completed` rows are restore points; never choose a row
+   in another state. Longhorn 1.13.0 reads a backup target as soon as it can
+   after creating it, then every `pollInterval` of the `BackupTarget`.
+   `layers/l3-storage/longhorn.yaml` does not set
+   `defaultBackupStore.pollInterval`, so a new target gets 300 seconds; the
+   chart does not change the value of an existing target, and the target of
+   the cluster before the loss had `0s` on 2026-12-10, which turns polling
+   off. Step 2 shows
+   the value in the column `LASTBACKUPAT`, which despite its name is that
+   interval. `SNAPSHOT` is the moment a backup's data is from (Longhorn
    1.13.0 `snapshotCreatedAt`); the upload finishes later, at
    `backupCreatedAt`, which is not the data's moment. For each application
    take the backups of one backup run (adjacent `SNAPSHOT` values), and note
@@ -327,7 +356,7 @@ operation can leave behind.
    ```sh
    git rev-parse --abbrev-ref HEAD
    git log -1 --stat
-   git show k0s:flux-system/layers/l4-prerequisites/forgejo-db.yaml | grep -nE 'initdb|recovery:|source:|targetTime:|externalClusters:|plugins:|serverName:'
+   git show refs/heads/k0s:flux-system/layers/l4-prerequisites/forgejo-db.yaml | grep -nE 'initdb|recovery:|source:|targetTime:|externalClusters:|plugins:|serverName:'
    ```
 
    Expected: `k0s`, then the new commit, which changes only
@@ -604,6 +633,7 @@ operation can leave behind.
    addr=$(kubectl -n forgejo-k8s get service forgejo-ssh-public -o 'jsonpath={.spec.externalIPs[0]}')
    [ -n "$addr" ] && [ "$(dig +short A git.valentinus.dev)" = "$addr" ] && echo 'A record matches'
    dig +short AAAA git.valentinus.dev | wc -l
+   [ -n "$addr" ] && [ "$(getent ahosts git.valentinus.dev | awk '{print $1}' | sort -u)" = "$addr" ] && echo 'resolver matches'
    ```
 
    Expected: `mode: iptables`, the mode the path was checked with (another
@@ -611,22 +641,40 @@ operation can leave behind.
    from a policy that denies `externalIPs`: stop); one endpoint with `NODE`
    `w2` and `READY` `true` (if it shows `<none>` or `No resources found`,
    repeat that command after a few seconds); `A record matches`; `0` (some
-   `wc` versions pad it with spaces). A missing line or another value:
-   stop. On Linux, `getent hosts git.valentinus.dev` must print the same
-   address, since ssh also reads `/etc/hosts`. Then, in the same shell, check the server without pushing:
+   `wc` versions pad it with spaces); `resolver matches`. A missing line or
+   another value: stop. `dig` asks a DNS server; `getent ahosts` resolves
+   the name through the system's name service, as ssh does, so
+   `/etc/hosts` counts too, and must return exactly that one address. On a workstation without an IPv6
+   address of its own, `getent` leaves out IPv6 addresses (glibc
+   `AI_ADDRCONFIG`), which the `AAAA` line covers for DNS. Then, in the same
+   shell, check the server without pushing:
 
    ```sh
    kh=$(mktemp)
    sed -n 's/^ *forgejo-ssh\.forgejo-k8s\.svc\.cluster\.local /git.valentinus.dev /p' \
      flux-system/layers/l5-applications/forgejo-ssh-known-hosts.yaml >"$kh"
    wc -l <"$kh"
-   export GIT_SSH_COMMAND="ssh -o ConnectTimeout=15 -o UserKnownHostsFile=$kh -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no"
+   export GIT_SSH_COMMAND="ssh -o ConnectTimeout=15 -o UserKnownHostsFile=$kh -o GlobalKnownHostsFile=/dev/null -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o ControlPath=none"
+   $GIT_SSH_COMMAND -G git@git.valentinus.dev | grep -E '^(hostname|proxycommand|proxyjump|hostkeyalias|knownhostscommand|verifyhostkeydns|stricthostkeychecking|globalknownhostsfile) '
    git ls-remote origin refs/heads/k0s
    ```
 
-   Expected: `wc` prints `1`, and `ls-remote` prints one commit id with
-   `refs/heads/k0s`. Otherwise stop here, before pushing:
+   Expected: `wc` prints `1`; `ssh -G`, which prints the options ssh would
+   use for git's connection without connecting (as the user `git`, so that
+   `Match user` blocks apply), prints exactly the four lines
+   `hostname git.valentinus.dev`, `stricthostkeychecking true`,
+   `verifyhostkeydns false` and `globalknownhostsfile /dev/null`; and
+   `ls-remote` prints one commit id with `refs/heads/k0s`. Otherwise stop
+   here, before pushing:
 
+   - Another `ssh -G` line or value comes from the workstation's ssh
+     configuration. The `-o` options take precedence over it, but a
+     `ProxyJump`, `ProxyCommand` or `HostName` there would route the
+     connection elsewhere, a `HostKeyAlias` would look up another name than
+     the pinned one, and a `KnownHostsCommand` or `VerifyHostKeyDNS` would
+     trust keys other than the pinned one. `ControlPath=none` keeps ssh from
+     reusing a connection opened earlier with another `known_hosts`. Remove
+     the setting for this host and run the block again.
    - A host key error means that the server is not the restored Forgejo or
      that its host key was not restored: never accept another key.
    - A timeout, although the checks above passed, most likely means that
@@ -640,32 +688,46 @@ operation can leave behind.
    Only then, in the same shell, push and compare:
 
    ```sh
+   url=ssh://git@git.valentinus.dev/valeninki/k8s.git
    case "${GIT_SSH_COMMAND:-}" in
-     *StrictHostKeyChecking=yes*)
-       if git ls-remote --exit-code origin refs/heads/k0s >/dev/null; then
-         git push origin k0s
-         git rev-parse k0s
-         git ls-remote origin refs/heads/k0s
-       else
+     *"UserKnownHostsFile=${kh:-unset} "*StrictHostKeyChecking=yes*)
+       if [ "$(git remote get-url --all origin)" != "$url" ] ||
+         [ "$(git remote get-url --push --all origin)" != "$url" ]; then
+         echo "origin must fetch from and push to $url only: stop" >&2
+       elif ! git ls-remote origin refs/heads/k0s |
+         awk '$2 == "refs/heads/k0s" { f = 1 } END { exit !f }'; then
          echo 'origin has no k0s branch or cannot be reached: stop' >&2
+       else
+         git push --no-follow-tags origin refs/heads/k0s:refs/heads/k0s
+         git rev-parse refs/heads/k0s
+         git ls-remote origin refs/heads/k0s
        fi
        ;;
-     *) echo 'GIT_SSH_COMMAND is not set: run the check block in this shell first' >&2 ;;
+     *) echo 'GIT_SSH_COMMAND is not set by the check block: run it in this shell first' >&2 ;;
    esac
    ```
 
-   In a new shell, where the check block has not run, the block only prints
-   the second message: ssh would otherwise fall back to the user's own
-   `known_hosts`. It also pushes nothing, and prints the first message, when
-   `origin` has no `k0s` branch or cannot be reached, so that a push never
-   creates the branch. Expected: the push is a fast-forward, or reports
-   `Everything up-to-date` when repeated; `rev-parse` and `ls-remote` print
-   the same commit id, the one of step 4 or a later one that contains it. Different ids mean that
-   Forgejo's `k0s` lacks the step 4 commit: stop, since Flux would apply
-   `initdb` and the old `serverName` in step 10. If the push is rejected as
-   non-fast-forward, the restored repository has commits the clone lacks:
-   `git fetch origin`, rebase the step 4 commit onto `origin/k0s` and push
-   again; never force-push.
+   Where the check block has not run in this shell, the block only prints
+   the last message: ssh would otherwise fall back to the user's own
+   `known_hosts`. It pushes nothing, and prints the first message, when
+   `origin` fetches from or pushes to anything but the URL of "Before you
+   start": a `pushurl`, a second `url` or an `insteadOf` or `pushInsteadOf`
+   rewrite would let the push go elsewhere than the check, or around ssh
+   and its pin. It pushes nothing, and prints the second message, when
+   `origin` has no `refs/heads/k0s` or cannot be reached (`ls-remote` also
+   matches the end of longer ref names, so `awk` compares the full name).
+   The full refspec updates only `refs/heads/k0s`, whatever
+   `remote.origin.push` or `push.default` say, and never forces; only a
+   deletion of the branch by someone else between the `ls-remote` and the
+   push would let the push create it. Expected: the push is a fast-forward,
+   or reports `Everything up-to-date` when repeated; `rev-parse` and
+   `ls-remote` print the same commit id, the one of step 4 or a later one
+   that contains it. Different ids mean that Forgejo's `k0s` lacks the step
+   4 commit: stop, since Flux would apply `initdb` and the old `serverName`
+   in step 10. If the push is rejected (`fetch first` or
+   `non-fast-forward`), the restored repository has commits the clone
+   lacks: `git fetch origin`, rebase the step 4 commit onto `origin/k0s` and
+   push again; never force-push.
 
    The file is the same object that Flux applies with `l6-routes` (that
    kustomization only lists it), and Flux takes it over in step 10. It is a
@@ -685,8 +747,8 @@ operation can leave behind.
     ```
 
     Expected: the GitRepository is `Ready`, its revision is `k0s@sha1:`
-    followed by the commit id that `git rev-parse k0s` printed in step 9,
-    and then every Kustomization is `Ready`. The
+    followed by the commit id that `git rev-parse refs/heads/k0s` printed
+    in step 9, and then every Kustomization is `Ready`. The
     GitRepository needs `forgejo-flux-runtime` (step 1.3): Forgejo must
     accept its key, and its `known_hosts` must hold the restored host key.
     `l5-applications` is `Ready` only once every application is, Attic
@@ -725,7 +787,7 @@ tested; where the table has no retry, there is none.
 | Database recovery (step 5.2) | the Cluster `forgejo-db` and the PVC `forgejo-db-1` holding a partial restore; the Job `forgejo-db-1-full-recovery` retried up to 6 times (Kubernetes default `backoffLimit`) | `kubectl -n forgejo-k8s get cluster forgejo-db`; `kubectl -n forgejo-k8s get jobs,pods,pvc -l cnpg.io/cluster=forgejo-db`; the log of the Job's pods | the Job retries by itself; changing `forgejo-db.yaml` after 5.2 changes nothing, because `bootstrap` is read only when the first instance is created | the Job failed, or a check of 5.3 fails: follow "If the database recovery fails" |
 | Database recovery again, with a new `serverName` | archive objects under each `serverName` an attempt used; a Cluster refuses to archive into a destination that is not empty | the `ARCHIVE_SERVER` and `ARCHIVING` columns of 5.3 and "Checking that backups run"; the list of `serverName` values used so far, kept by hand | the earlier Cluster and PVC `forgejo-db-1` are gone, and `forgejo-db.yaml` names a `serverName` that no attempt used and the recovery source `forgejo-db` | the recovery Job fails on a destination that is not empty, or `ContinuousArchiving` is not `True` after 30 minutes; never set the annotation `cnpg.io/skipEmptyWalArchiveCheck`, which turns off the check that keeps two clusters out of one archive |
 | Applying `l5` (step 7) | some HelmReleases installed, others failed and not retried (`install.remediation.retries: 0`); Forgejo started on an empty volume if the gate was skipped | `kubectl -n flux-system get helmreleases`; `kubectl -n forgejo-k8s get pvc gitea-shared-storage`; the checks of step 8 | after fixing the cause, the forced attempt of step 2 for that HelmRelease | `gitea-shared-storage` not `Bound` to the restored volume, or the `init-app-ini` line of step 8 missing: Forgejo may have written a new `SECRET_KEY`; push nothing and do not start step 10 |
-| Push (step 9) | Forgejo's `k0s` without the step 4 commit, after a rejected or interrupted push | `git ls-remote origin refs/heads/k0s` and `git rev-parse k0s`, with the pinned `known_hosts` of step 9 | the remote `k0s` is unchanged and the cause is fixed; a non-fast-forward as step 9 describes; never force-push | a host key error, a timeout or no output from the first `ls-remote`, or different ids after the push |
+| Push (step 9) | Forgejo's `k0s` without the step 4 commit, after a rejected or interrupted push | `git ls-remote origin refs/heads/k0s` and `git rev-parse refs/heads/k0s`, with the pinned `known_hosts` of step 9 | the remote `k0s` is unchanged and the cause is fixed; a rejected push as step 9 describes; never force-push | a host key error, a timeout or no output from the first `ls-remote`, a stop message of the push block, or different ids after the push |
 
 The Longhorn rows rest on the v1.13.0 source: "Create PV/PVC" checks for an
 existing PV or PVC of the volume before it creates one, and a Volume, like
