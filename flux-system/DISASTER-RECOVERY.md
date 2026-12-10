@@ -74,19 +74,88 @@ it stays. Longhorn 1.13.0 deletes failed backups by itself only while the
 setting `failed-backup-ttl` is above 0, and the running cluster had `0` on
 2026-12-10 (this repository does not set it). The recurring jobs' retention
 counts only completed backups, and an `Error` backup does not hold up the
-next run or a restore. The 15 `Error` backups of 2026-12-08 stopped at
-their first request to Garage, before anything was written there (their
-error messages and the Longhorn 1.13.0 source; the bucket itself was not
-inspected). Deleting
-such an object is not a cleanup of a record only: Longhorn then also
-deletes the backup in the backup store and collects its unused blocks, so
-it needs a decision of its own.
+next run or a restore. The 15 `Error` backups of 2026-12-08 have no
+restore URL (`url` is empty). They stopped at their first request to
+Garage, before anything was written there (their error messages and the
+Longhorn 1.13.0 source). When Longhorn listed their backup volumes on
+2026-12-09 between 23:00 and 23:32 UTC, it found exactly the `Completed`
+backups of each and none of these 15 names (the backup volumes' sync
+times, and no "need to be pulled" or "need to be deleted" line in the
+manager log of that time). That is Longhorn's own listing; the bucket
+itself was not inspected. The 15 objects are left untouched, and this
+document does not authorize deleting them.
+
+Deleting a Longhorn `Backup` object, by hand, through recurring-job
+retention or through `failed-backup-ttl`, is not a cleanup of a record
+only. What it does depends on the state at that moment (Longhorn 1.13.0
+source):
+
+- Longhorn deletes in the backup store only when all of these hold: the
+  object has no `longhorn.io/delete-custom-resource-only` label; its
+  backup target exists, is not being deleted, has a URL and has
+  `status.available` `true`; and its backup volume object exists and is
+  not being deleted. It then runs `backup rm` on the address built from
+  the object's name and its `backup-volume` label, not from its `url`, so
+  an object without a URL is no exception. `backup rm` takes the backup
+  volume's deletion lock, deletes that backup's config if there is one,
+  and then collects garbage in the whole backup volume: unless a
+  remaining backup cannot be read or is still in progress, or the list of
+  backups changed in the meantime, it deletes every block that no
+  remaining backup config references. It rewrites `volume.cfg` when it
+  collected garbage or when that backup was the volume's last one.
+- Otherwise (the label is set; the target is missing, being deleted,
+  without a URL or unavailable; or the backup volume object is missing or
+  being deleted), Longhorn removes the object and does not call the
+  backup store.
+
+In the first branch, Longhorn removes the object once looking that
+backup up in the backup store reports it as not found; until then the
+object stays. The S3 driver counts any failed check of whether
+`volume.cfg` or the config exists as not found, and the removal does not
+wait for `backup rm` to finish: `backup rm` deletes the config before it
+collects garbage, and for an object whose config never existed, such as
+the 15 above, the first lookup that reaches Garage reports not found. The
+object can therefore disappear while the garbage collection still runs,
+and an error of `backup rm` after that shows on no object. That the
+object is gone is no evidence that the deletion in the backup store
+finished.
+
+The 15 objects have no such label, their backup volumes exist, and the
+target showed `status.available` `true` on 2026-12-10, so deleting one
+would take the first branch, even while Garage cannot be reached, because
+that `true` is stale (below). If Garage does not answer at all,
+`backup rm` fails at its first request and changes nothing there; the
+object then stays, in the state `Deleting`, as long as Garage does not
+answer, and meanwhile Longhorn holds every new backup of that volume
+`Pending`. If Garage answers only in part, the deletion can run, with
+the weakness described below. A `failed-backup-ttl` above 0 would delete
+them the same way: once the TTL, counted from when each failed, has
+passed, at the next sync of its backup volume that lists the backup
+store successfully; a sync is requested after every completed backup of
+that volume, even with polling off.
+
+The garbage collection has a weakness in the source: when listing a
+backup volume's backup configs fails, Longhorn takes the failure for an
+empty list. It lists them twice and compares the results, so if both
+listings fail while listing the blocks succeeds, every block of the
+backup volume counts as unreferenced and is deleted, including the blocks
+of its `Completed` backups. Their configs stay, so they would still be
+listed as `Completed`, and the loss would show only as the backup
+volume's `dataStored` dropping to 0 at its next sync, or at a restore.
+That needs some requests to Garage to fail while others succeed during
+one deletion. Recurring-job retention runs the same deletion whenever it
+removes old backups; the weakness was never observed, and how likely it
+is was not measured. Deleting a `Backup` object by hand is therefore a
+decision of its own, and a stale `AVAILABLE` `true` is no evidence that
+Garage answers.
 
 `AVAILABLE` of the backup target (step 2) is not a current health signal
 on the running cluster: its `pollInterval` was `0s` on 2026-12-10 (see
 step 3), so Longhorn reads the target again only when asked, and
-`AVAILABLE` stayed `true` through the failure of 2026-12-08. Whether
-backups run shows only in the states above.
+`AVAILABLE` stayed `true` through the failure of 2026-12-08; the target's
+`status.lastSyncedAt` was from 2026-12-05. Longhorn itself still acts on
+that value, as described above. Whether backups run shows only in the
+states above.
 
 If Garage is unreachable, PostgreSQL keeps unarchived WAL on the 8Gi
 `forgejo-db` volume: at `archive_timeout: 30min` that is about 0.85 GB a day,
@@ -245,7 +314,7 @@ operation can leave behind.
 |------|---------------|-----------|-----------------|--------------|-------|---------|
 | 1 | an empty cluster with the nodes of "Before you start"; the env files | apply the Flux components, `l2-namespaces` and the bootstrap Secrets | Flux controllers and CRDs, the namespaces, the bootstrap Secrets | 1.2 and 1.4 | yes | a namespace is missing, or a Secret lacks a key or has an empty value other than `ldap-toml` |
 | 2 | 1 | apply `l1`, the Helm sources, `l3-storage` and `l3-platform` | Longhorn with its backup target, the `l3-platform` controllers | the `wait` commands; backup target `AVAILABLE` `true` | yes; a failed install needs the forced attempt of step 2 | a `wait` still times out after the forced attempt, or the backup target stays unavailable |
-| 3 | 2 | read the backup list | one `Completed` backup per PVC of the table, from one run per application; the database target time | the `get backups.longhorn.io` command | yes | a PVC of the table has no `Completed` backup (`forgejo-runner-data` may instead start empty), or no `gitea-shared-storage` backup is 30 minutes older than the loss |
+| 3 | 2 | read the backup list; decide the database target time | one `Completed` backup per PVC of the table, from one run per application; the database target time, recorded with its margin and reason | the `get backups.longhorn.io` command; the record | yes | a PVC of the table has no `Completed` backup (`forgejo-runner-data` may instead start empty), no `gitea-shared-storage` backup is 30 minutes older than the loss, or the target time is not recorded with its margin and reason |
 | 4 | 3 | commit `bootstrap.recovery` on the local `k0s` | one commit changing only `forgejo-db.yaml` | branch, `git log` and the committed file | until step 5.2; after that only as "If the database recovery fails" describes | the branch is not `k0s`, the commit changes another file, or the committed file still has `initdb`, lacks the source or target time, or archives under a `serverName` already used |
 | 5 | 2 and 4 | the `forgejo-k8s` copy of `cluster-key` (5.1), then the rest of `l4`, which creates the Cluster `forgejo-db` and starts the recovery (5.2) | the Cluster `Ready`, holding the target moment, archiving under the new `serverName` | 5.1 and 5.2 `DATA` `3`; 5.3 | the blocks yes; the recovery runs once per Cluster object | the `forgejo-k8s` copy never shows `DATA` `3` (do not run 5.2), or any check of 5.3 fails; see "Failure modes" |
 | 6 | 3 | restore each chosen backup once, then "Create PV/PVC" | the restored volumes, each PVC `Bound` to its volume | the volume columns; PVC `Bound` | the checks yes; each restore once | `ROBUSTNESS` `faulted` while `RESTORING` `true`, no volume after the restore was started, a namespace or PVC that differs from the table, or a PVC not `Bound` to its volume; see "Failure modes" |
@@ -314,15 +383,61 @@ operation can leave behind.
    the cluster before the loss had `0s` on 2026-12-10, which turns polling
    off. Step 2 shows
    the value in the column `LASTBACKUPAT`, which despite its name is that
-   interval. `SNAPSHOT` is the moment a backup's data is from (Longhorn
-   1.13.0 `snapshotCreatedAt`); the upload finishes later, at
-   `backupCreatedAt`, which is not the data's moment. For each application
-   take the backups of one backup run (adjacent `SNAPSHOT` values), and note
-   the `VOLUME` of each. For `forgejo-k8s/gitea-shared-storage`, take a
-   backup whose `SNAPSHOT` is at least 30 minutes (`archive_timeout`) before
-   the cluster was lost, so that the WAL archive reaches that moment, and
-   note that `SNAPSHOT`: it is the database target time of step 4, as in the
-   2026-12-05 test ("Verified restores").
+   interval.
+
+   Three moments belong to each backup (Longhorn 1.13.0 source):
+
+   - The snapshot: the moment the backup's data is from. Longhorn keeps
+     this time with the snapshot, in the cluster only; the backup store
+     does not have it, so after a loss it is unknown.
+   - `SNAPSHOT` (`.status.snapshotCreatedAt` of a `Completed` backup): when
+     the replica started to back that snapshot up. The replica sets it to
+     the time that backup starts, so it is later than the snapshot,
+     although the CRD describes the field as the snapshot's creation time.
+     Until a backup completes, the running cluster shows the snapshot's
+     own time in this field instead.
+   - `backupCreatedAt`: when the upload finished, later still.
+
+   The backup store keeps no time closer to the snapshot than `SNAPSHOT`.
+   A recurring job waits for its new snapshot to be ready, checking every
+   5 seconds, and then requests the backup; the source sets no overall
+   limit on the time from the snapshot to the start of the backup. In the
+   ten backups whose snapshots still existed on 2026-12-10 (recurring jobs
+   of 2026-12-05 and 2026-12-09), `SNAPSHOT` was 4 to 10 seconds after the
+   snapshot (both in whole seconds, possibly from the clocks of two
+   nodes). That is an observation, not a limit; a backup taken by hand can
+   be of a snapshot of any age.
+
+   For each application take the backups of one backup run (adjacent
+   `SNAPSHOT` values), and note the `VOLUME` of each. For
+   `forgejo-k8s/gitea-shared-storage`, take a backup whose `SNAPSHOT` is at
+   least 30 minutes (`archive_timeout`) before the cluster was lost, so
+   that the WAL archive reaches that moment, and note that `SNAPSHOT`.
+
+   Then decide the database target time of step 4, and record it with its
+   margin and reason before step 4. The repositories will hold the state
+   of the snapshot, an unknown time before `SNAPSHOT`. With `SNAPSHOT`
+   itself as the target, the database can be newer than the repositories:
+   what was written in that gap, such as a push, a new repository or an
+   Actions run, is in the database but not in the files. A target earlier
+   than `SNAPSHOT` narrows that gap; once it is earlier than the snapshot,
+   the database is older than the repositories instead, and what was
+   written between the two is in the files only. Record the margin
+   subtracted from `SNAPSHOT` (0 seconds if none) and why it was chosen. A
+   conservative margin, one meant to keep the database from being newer
+   than the repositories, is at least the largest gap there is reason to
+   expect, such as those observed above; a longer margin lets the database
+   lag the files further. PostgreSQL compares the target with commit times
+   from the database node's clock, which may differ from the clock of the
+   replica that set `SNAPSHOT`. No margin is known to make the database
+   and the repositories match, and which kind of mismatch Forgejo
+   tolerates better was not examined. The 2026-12-05 test
+   ("Verified restores") does not settle this: its target, 08:32:13 UTC, is
+   earlier than the commit that requested its backup (dated 08:32:27 UTC),
+   and the commit that set the target says it recovers to the moment the
+   repository test snapshot was taken, so it was most likely the time of
+   the snapshot itself, read while the cluster existed, and not a
+   `SNAPSHOT` value.
 
    Restore exactly these PVCs, the ones `layers/l7-backup/longhorn-volume-groups.yaml`
    lists except `forgejo-db-1`, plus `forgejo-runner-data`:
@@ -349,9 +464,10 @@ operation can leave behind.
 4. **Database target.** In the local clone, on the branch `k0s` (the branch
    in `gotk-sync.yaml`), switch `layers/l4-prerequisites/forgejo-db.yaml`
    from `bootstrap.initdb` to `bootstrap.recovery` as "Forgejo database
-   recovery" shows, with `recoveryTarget.targetTime` set to the `SNAPSHOT`
-   value noted in step 3, so that the database and the repositories
-   describe the same moment. Commit it; step 9 pushes it.
+   recovery" shows, with `recoveryTarget.targetTime` set to the target time
+   recorded in step 3. The database then holds the moment chosen there,
+   which is not known to be the repositories' moment (step 3). Commit it;
+   step 9 pushes it.
 
    ```sh
    git rev-parse --abbrev-ref HEAD
@@ -362,7 +478,8 @@ operation can leave behind.
    Expected: `k0s`, then the new commit, which changes only
    `flux-system/layers/l4-prerequisites/forgejo-db.yaml`; then no line with
    `initdb`, a line each with `recovery:`, `source: forgejo-db` and
-   `targetTime:` with the `SNAPSHOT` of step 3, and two `serverName:` lines:
+   `targetTime:` with the target time recorded in step 3, and two
+   `serverName:` lines:
    below `externalClusters:`, `forgejo-db` (the archive read from), and below
    `plugins:`, a name that is not `forgejo-db` and that no attempt has used.
    Otherwise stop and fix the commit: step 5.2 applies this file. A Cluster
@@ -454,10 +571,10 @@ operation can leave behind.
    kubectl -n forgejo-k8s wait cluster/forgejo-db --for=condition=ContinuousArchiving --timeout=30m
    ```
 
-   Expected: `condition met`; `SOURCE` `forgejo-db`, `TARGET` the `SNAPSHOT`
-   noted in step 3 and `ARCHIVE_SERVER` the new `serverName` of step 4 (a
-   Cluster created from `initdb` shows `<none>` for the first two: stop);
-   one PVC, `forgejo-db-1`, `Bound`; a non-zero
+   Expected: `condition met`; `SOURCE` `forgejo-db`, `TARGET` the target
+   time recorded in step 3 and `ARCHIVE_SERVER` the new `serverName` of
+   step 4 (a Cluster created from `initdb` shows `<none>` for the first
+   two: stop); one PVC, `forgejo-db-1`, `Bound`; a non-zero
    repository count, to compare in step 8, with the newest repository
    update, and the newest action (an empty line if the `action` table is
    empty), neither later than `targetTime`. A database that `initdb` created
@@ -608,12 +725,13 @@ operation can leave behind.
    Expected: the repository count of step 5.3, and the line `An app.ini
    file already exists. To prevent overwriting secret keys, these settings
    are dropped and remain unchanged:` (the chart lists the names of the kept
-   settings after it, never their values). A different count means the
-   database and `gitea-shared-storage` describe different moments: stop and
-   find out why. A missing line means that `init-app-ini` found no `app.ini`
-   and wrote a new `SECRET_KEY`: stop. The line shows only what the last run
-   of `init-app-ini` found, so it confirms the restored `app.ini` only
-   together with the PVC check of step 7.
+   settings after it, never their values). A different count means that a
+   repository was created or deleted between the repositories' snapshot
+   and the database's target time (step 3), or another mismatch between
+   them: stop and find out why. A missing line means that `init-app-ini`
+   found no `app.ini` and wrote a new `SECRET_KEY`: stop. The line shows
+   only what the last run of `init-app-ini` found, so it confirms the
+   restored `app.ini` only together with the PVC check of step 7.
 
 9. **Reach Forgejo and push.** The push needs Forgejo's SSH port from
    outside the cluster, which only the Service `forgejo-ssh-public` of
@@ -772,6 +890,13 @@ Longhorn backups of different volumes are taken minutes apart and are
 crash-consistent per volume only. Vaultwarden, Nextcloud and CommaFeed
 PostgreSQL volumes are restored as crash-consistent data directories;
 PostgreSQL replays its own WAL on start.
+
+The Forgejo database and its repositories come from different backups:
+the database is recovered to the target time of step 3, the repositories
+to their snapshot, whose exact time is lost with the cluster. Nothing in
+the backup metadata proves that the two match, or that any two volumes
+do; step 8 compares only the repository count, and step 5.3 only the
+newest repository and action times with the target time.
 
 ### Failure modes
 
@@ -955,9 +1080,10 @@ CloudNativePG runs the recovery as the Job `forgejo-db-1-full-recovery`
 without setting its `backoffLimit`, so Kubernetes retries a failed attempt
 up to 6 times. If PostgreSQL logs `recovery ended before configured
 recovery target was reached`, the WAL archive does not reach `targetTime`:
-choose an earlier backup run in step 3. CloudNativePG uses `bootstrap` only
-when it creates the first instance, so changing `forgejo-db.yaml` after
-step 5.2 does not change the existing Cluster.
+choose an earlier backup run in step 3, and decide and record its target
+time again. CloudNativePG uses `bootstrap` only when it creates the first
+instance, so changing `forgejo-db.yaml` after step 5.2 does not change the
+existing Cluster.
 
 Starting again means deleting the Cluster `forgejo-db` and the PVC
 `forgejo-db-1`, which hold only the failed attempt because step 6 never
