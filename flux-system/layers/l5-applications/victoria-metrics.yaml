@@ -48,7 +48,7 @@ spec:
   values:
     grafana:
       image:
-        tag: "13.3.2-distroless"
+        tag: "13.4.0-distroless"
       rbac:
         namespaced: true
       sidecar:
