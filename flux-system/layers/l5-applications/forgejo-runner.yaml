@@ -130,7 +130,7 @@ spec:
             requests: {cpu: 200m, memory: 256Mi}
             limits: {cpu: "1", memory: 1Gi}
         - name: dind
-          image: docker:29.10.1-dind
+          image: docker:29.10.2-dind
           securityContext:
             privileged: true
           lifecycle:
