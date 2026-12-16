@@ -21,24 +21,10 @@ spec:
     disableTakeOwnership: false
     remediation:
       retries: 0
-  postRenderers:
-    - kustomize:
-        patches:
-          - target:
-              group: networking.k8s.io
-              version: v1
-              kind: NetworkPolicy
-              name: instance-manager
-              namespace: longhorn-system
-            patch: |
-              - op: test
-                path: /spec/ingress/1
-                value:
-                  ports:
-                    - protocol: TCP
-                      port: 3260
-              - op: remove
-                path: /spec/ingress/1
+  # The instance-manager NetworkPolicy has no TCP/3260 (iSCSI) rule: chart
+  # 1.13.1 only renders it when networkPolicies.v1DataEngineInitiatorSourceCIDRs
+  # is set, and it stays unset. 1.13.0 rendered the rule unfiltered, which a
+  # post-render patch used to remove. Do not set the CIDRs to an open range.
   values:
     # Longhorn intentionally runs only on the workers (w1, w2). The control
     # plane (m1) keeps its node-role.kubernetes.io/control-plane:NoSchedule
