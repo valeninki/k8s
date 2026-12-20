@@ -77,7 +77,7 @@ spec:
   values:
     image:
       main:
-        tag: "1.37.5"
+        tag: "1.38.0"
     main:
       environments:
         - name: DOMAIN
