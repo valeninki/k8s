@@ -47,7 +47,7 @@ spec:
     image:
       main:
         repository: adguard/adguardhome
-        tag: "1.0.2"
+        tag: "1.0.3"
     nodeSelector:
       kubernetes.io/hostname: w2
     main:
