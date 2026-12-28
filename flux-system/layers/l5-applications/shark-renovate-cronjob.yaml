@@ -44,7 +44,7 @@ spec:
                   mountPath: /tools
           containers:
             - name: renovate
-              image: renovate/renovate:45.54.6@sha256:44438e260bfb273a4cadea167296ab6fb58c0ce9803c11bd908332c1791a3edd
+              image: renovate/renovate:45.56.3@sha256:84a8f1b50ce8b643aa1656d49ae5ef7183d7d887bc00f1d1e8fa7152c0a1a432
               args:
                 - valeninki/k8s
               env:
