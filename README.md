@@ -108,6 +108,7 @@ one waits until the `Kustomization` objects in its `dependsOn` list are ready.
 | 3 | `l3-platform` | `l3-storage` | cert-manager, MetalLB, Traefik, CloudNativePG and its Barman Cloud plugin, reflector, kured |
 | 4 | `l4-prerequisites` | `l2-sops-secrets`, `l3-platform` | ClusterIssuer, wildcard Certificate, MetalLB address pool, Calico IP reservation, the Forgejo PostgreSQL cluster with its backup object store and schedule |
 | 5 | `l5-applications` | `l4-prerequisites` | Applications, the Forgejo Actions runner, Renovate and the Nix bot CronJobs |
+| 6 | `l6-observability` | `l5-applications` | Extra metrics scrapes and Grafana dashboards. No other layer depends on it |
 | 6 | `l6-routes` | `l5-applications` | Traefik IngressRoutes, Middlewares and ServersTransport, the shared Cloudflare AOP TLSOption, the public Forgejo SSH Service |
 | 7 | `l7-backup` | `l5-applications` | Longhorn RecurringJobs and the backup-group labels of application PVCs |
 | 7 | `l7-volumes` | `l5-applications` | Per-volume Longhorn replica counts |
@@ -124,6 +125,7 @@ flowchart LR
     sops --> prereq[l4-prerequisites]
     platform --> prereq
     prereq --> apps[l5-applications]
+    apps --> observability[l6-observability]
     apps --> routes[l6-routes]
     apps --> backup[l7-backup]
     apps --> volumes[l7-volumes]
@@ -138,6 +140,7 @@ flowchart LR
   from the cluster; delete it by hand when that is intended. Only the root
   `Kustomization` prunes, which covers `sources.yaml` and the layer
   definitions themselves.
+  `l6-observability` is the exception: it sets `prune: true`.
 - **`kustomize.toolkit.fluxcd.io/ssa: Merge`.** Objects that a chart, an
   operator or a person created carry this annotation, so Flux adds the fields
   declared in Git and preserves the fields that other tools set. It is used
