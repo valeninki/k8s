@@ -3,6 +3,8 @@ kind: Kustomization
 namespace: metrics-k8s
 resources:
   - scrapes.yaml
+  - victoria-logs.yaml
+  - networkpolicies.yaml
 # Grafana's sidecar loads every ConfigMap with this label.
 generatorOptions:
   disableNameSuffixHash: true

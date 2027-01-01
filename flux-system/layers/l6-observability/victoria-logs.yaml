@@ -1,0 +1,36 @@
+# Log store on m1. Longhorn does not run there, so the data is a plain host
+# folder with no backup and no second copy. It stays if this object is removed.
+apiVersion: operator.victoriametrics.com/v1
+kind: VLSingle
+metadata:
+  name: logs
+  namespace: metrics-k8s
+spec:
+  image:
+    tag: "v1.57.0"
+  retentionPeriod: 14d
+  # Keeps at least the last two days, even if they are larger than this.
+  retentionMaxDiskSpaceUsageBytes: 5GiB
+  nodeSelector:
+    kubernetes.io/hostname: m1
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+  storageDataPath: /data
+  volumes:
+    - name: data # this exact name replaces the operator's default emptyDir
+      hostPath:
+        path: /var/lib/observability/victoria-logs
+        type: DirectoryOrCreate
+  volumeMounts:
+    - name: data
+      mountPath: /data
+  # m1 runs the control plane, so the limits stay strict.
+  resources:
+    requests:
+      cpu: 50m
+      memory: 192Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi

@@ -1,0 +1,20 @@
+# VictoriaLogs has no login, so only these pods may connect to it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: victoria-logs
+  namespace: metrics-k8s
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: vlsingle
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values: [victoria-logs-collector, grafana, vmagent]
+      ports:
+        - port: 9428

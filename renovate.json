@@ -64,6 +64,20 @@
       "managerFilePatterns": ["/^flux-system\\/layers\\/l5-applications\\/adguard-home\\.yaml$/"],
       "matchStrings": ["image:\\s*(?<depName>mikefarah/yq):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
       "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^flux-system\\/layers\\/l6-observability\\/victoria-logs\\.yaml$/"],
+      "matchStrings": ["\\n\\s+image:\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "victoriametrics/victoria-logs",
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^flux-system\\/layers\\/l6-observability\\/victoria-traces\\.yaml$/"],
+      "matchStrings": ["\\n\\s+image:\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "victoriametrics/victoria-traces",
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [

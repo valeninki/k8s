@@ -108,7 +108,7 @@ one waits until the `Kustomization` objects in its `dependsOn` list are ready.
 | 3 | `l3-platform` | `l3-storage` | cert-manager, MetalLB, Traefik, CloudNativePG and its Barman Cloud plugin, reflector, kured |
 | 4 | `l4-prerequisites` | `l2-sops-secrets`, `l3-platform` | ClusterIssuer, wildcard Certificate, MetalLB address pool, Calico IP reservation, the Forgejo PostgreSQL cluster with its backup object store and schedule |
 | 5 | `l5-applications` | `l4-prerequisites` | Applications, the Forgejo Actions runner, Renovate and the Nix bot CronJobs |
-| 6 | `l6-observability` | `l5-applications` | Extra metrics scrapes and Grafana dashboards. No other layer depends on it |
+| 6 | `l6-observability` | `l5-applications` | Extra metrics scrapes, Grafana dashboards and the VictoriaLogs log store. No other layer depends on it |
 | 6 | `l6-routes` | `l5-applications` | Traefik IngressRoutes, Middlewares and ServersTransport, the shared Cloudflare AOP TLSOption, the public Forgejo SSH Service |
 | 7 | `l7-backup` | `l5-applications` | Longhorn RecurringJobs and the backup-group labels of application PVCs |
 | 7 | `l7-volumes` | `l5-applications` | Per-volume Longhorn replica counts |
@@ -192,6 +192,7 @@ flowchart LR
 | Nextcloud | `nextcloud-k8s` | `HelmRelease` | PostgreSQL deployed by its chart |
 | Vaultwarden | `vaultwarden-k8s` | `HelmRelease` | PostgreSQL deployed by its chart |
 | VictoriaMetrics | `metrics-k8s` | `HelmRelease` (`victoria-metrics-k8s-stack`) | Metrics and Grafana |
+| VictoriaLogs | `metrics-k8s` | `VLSingle` (from `l6-observability`) | Log store on `m1`, 14 days, host folder (not backed up); no route, no login, ingress limited by a NetworkPolicy |
 
 ## Networking and TLS
 
