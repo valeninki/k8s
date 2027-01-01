@@ -80,6 +80,9 @@ spec:
       labels:
         app.kubernetes.io/name: attic
     spec:
+      # Recreate schedules a new pod on every change. Keep it off w1.
+      nodeSelector:
+        kubernetes.io/hostname: w2
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -122,7 +125,7 @@ spec:
               drop: [ALL]
           resources:
             requests: {cpu: 50m, memory: 256Mi}
-            limits: {cpu: "1", memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
           volumeMounts:
             - name: config
               mountPath: /config
