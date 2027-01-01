@@ -6,8 +6,12 @@ metadata:
 spec:
   entryPoints: [websecure]
   routes:
+    # Only DNS-over-HTTPS is public: /dns-query and /dns-query/<ClientID>. The
+    # web UI and API are not routed; reach them with kubectl port-forward. A
+    # PathPrefix is not enough: Traefik forwards an encoded slash (%2F) as is,
+    # so the expression allows exactly one ClientID segment and nothing else.
     - kind: Rule
-      match: Host(`dns.valentinus.dev`)
+      match: Host(`dns.valentinus.dev`) && PathRegexp(`^/dns-query(/[A-Za-z0-9-]{1,63})?$`)
       middlewares:
         - name: adguard-home-header
       priority: 10
