@@ -46,7 +46,16 @@ spec:
                       - list
                       - watch
   values:
+    # Keep the monitoring pods off w1 (low disk). node-exporter stays on all nodes.
+    syncJob:
+      nodeSelector:
+        kubernetes.io/hostname: w2
+    victoria-metrics-operator:
+      nodeSelector:
+        kubernetes.io/hostname: w2
     grafana:
+      nodeSelector:
+        kubernetes.io/hostname: w2
       image:
         tag: "13.4.1-distroless"
       rbac:
@@ -84,6 +93,9 @@ spec:
           memory: 1Gi
     alertmanager:
       name: alertmanager
+      spec:
+        nodeSelector:
+          kubernetes.io/hostname: w2
     vmsingle:
       enabled: true
       spec:
@@ -106,6 +118,8 @@ spec:
     vmagent:
       enabled: true
       spec:
+        nodeSelector:
+          kubernetes.io/hostname: w2
         scrapeInterval: 60s
         selectAllByDefault: true
         resources:
@@ -115,11 +129,36 @@ spec:
           limits:
             cpu: 300m
             memory: 256Mi
+    vmalert:
+      spec:
+        nodeSelector:
+          kubernetes.io/hostname: w2
+    # k0s runs etcd outside the cluster's pods, so this scrape has no target.
+    kubeEtcd:
+      enabled: false
+    # Drop API server histogram buckets that no dashboard or rule uses.
+    kubeApiServer:
+      vmScrape:
+        spec:
+          # This list replaces the chart's default list completely.
+          endpoints:
+            - bearerTokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token
+              port: https
+              scheme: https
+              tlsConfig:
+                caFile: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+                serverName: kubernetes
+              metricRelabelConfigs:
+                - action: drop
+                  source_labels: [__name__]
+                  regex: (apiserver_watch_events_dispatch_duration_seconds|apiserver_watch_list_duration_seconds|apiserver_storage_list_duration_seconds|apiserver_request_body_size_bytes|apiserver_response_sizes|apiserver_watch_cache_read_wait_seconds|apiserver_watch_cache_initialization_duration_seconds|apiserver_watch_events_sizes|etcd_request_duration_seconds)_bucket
     kubeControllerManager:
       enabled: false
     kubeScheduler:
       enabled: false
     kube-state-metrics:
+      nodeSelector:
+        kubernetes.io/hostname: w2
       enabled: true
     prometheus-node-exporter:
       enabled: true
