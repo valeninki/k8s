@@ -53,6 +53,12 @@ spec:
     victoria-metrics-operator:
       nodeSelector:
         kubernetes.io/hostname: w2
+      # Without requests the pod is BestEffort, and its liveness probe fails
+      # when w2 is busy.
+      resources:
+        requests:
+          cpu: 50m
+          memory: 96Mi
     grafana:
       nodeSelector:
         kubernetes.io/hostname: w2
