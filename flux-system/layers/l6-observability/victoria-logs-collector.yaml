@@ -1,0 +1,71 @@
+# Sends container logs from m1 and w2 to VictoriaLogs. w1 is not in the list, so
+# it gets no pod, and neither does a new node until it is added.
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: victoria-logs-collector
+  namespace: flux-system
+spec:
+  interval: 1h
+  timeout: 10m
+  releaseName: victoria-logs-collector
+  targetNamespace: metrics-k8s
+  chart:
+    spec:
+      chart: victoria-logs-collector
+      version: 0.3.12
+      sourceRef:
+        kind: HelmRepository
+        name: victoria-metrics
+  values:
+    remoteWrite:
+      - url: http://vlsingle-logs.metrics-k8s.svc.cluster.local:9428
+        # Buffered on the node while VictoriaLogs is down.
+        maxDiskUsagePerURL: 512MiB
+    useLegacyNaming: true # short names; the NetworkPolicy needs this label
+    collector:
+      # Excluded containers are never read. This filter cannot look at the log
+      # text, and nothing here removes secrets from a line.
+      # adguard-home-k8s: its lines can hold looked-up domains and DoH ClientIDs.
+      # konnectivity-agent: large and of little value.
+      excludeFilter: >-
+        kubernetes.pod_namespace:=adguard-home-k8s
+        or kubernetes.container_name:=konnectivity-agent
+        or kubernetes.pod_name:=%{HOSTNAME}
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: In
+                  values: [m1, w2] # never w1
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+    # Replaces the chart default, which also mounts /var/lib.
+    defaultVolumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+    defaultVolumeMounts:
+      - name: varlog
+        mountPath: /var/log
+        readOnly: true
+    securityContext:
+      enabled: true
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: [ALL]
+    resources:
+      requests:
+        cpu: 20m
+        memory: 48Mi
+      limits:
+        cpu: 200m
+        memory: 128Mi
+    podMonitor:
+      enabled: true
+      vm: true
