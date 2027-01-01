@@ -86,7 +86,7 @@ spec:
                   ephemeral-storage: 1Gi
                   memory: 512Mi
                 limits:
-                  cpu: "2"
+                  cpu: "1"
                   ephemeral-storage: 4Gi
                   memory: 2Gi
               securityContext:
