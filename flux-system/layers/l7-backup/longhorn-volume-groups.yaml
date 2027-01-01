@@ -145,3 +145,16 @@ metadata:
     recurring-job.longhorn.io/source: enabled
     recurring-job-group.longhorn.io/weekly-backup: enabled
     recurring-job-group.longhorn.io/snapshot-retention: enabled
+---
+# Metrics TSDB: snapshot retention only, deliberately not in weekly-backup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: vmsingle-victoria-metrics-victoria-metrics-k8s-stack
+  namespace: metrics-k8s
+  annotations:
+    kustomize.toolkit.fluxcd.io/ssa: Merge
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  labels:
+    recurring-job.longhorn.io/source: enabled
+    recurring-job-group.longhorn.io/snapshot-retention: enabled

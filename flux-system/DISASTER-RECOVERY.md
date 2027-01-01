@@ -10,7 +10,7 @@
 | 2 | Nextcloud files and PostgreSQL (`nextcloud-nextcloud`, `data-nextcloud-postgresql-0`) | Longhorn `backup-daily-standard-keep7` + weekly | daily 02:30, Sunday 01:00 | 7 daily + 4 weekly |
 | 2 | AdGuard Home, CommaFeed (files and PostgreSQL), Jellyfin config, Grafana, Forgejo database volume (secondary copy, not restored by the recovery order; see "Forgejo database volumes") | Longhorn `backup-weekly-keep4` | Sunday 01:00 | 4 weekly |
 | 3 | Forgejo runner data | Longhorn `backup-weekly-keep4` (labels in `l5-applications/forgejo-runner.yaml`) | Sunday 01:00 | 4 weekly |
-| 3 | VictoriaMetrics TSDB | Longhorn `backup-weekly-keep4` (labels set on the Longhorn volume only, not in Git) | Sunday 01:00 | 4 weekly |
+| 3 | VictoriaMetrics TSDB | none (`snapshot-retention` group only); backups made before its removal from `weekly-backup` are not pruned and stay until deleted | - | - |
 | 3 | Attic metadata and cache signing keys (`attic-data`) | none; see "Attic after recovery" | - | - |
 
 `snapshot-delete-weekly-keep1` (Monday 03:00) keeps one local Longhorn snapshot
