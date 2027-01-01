@@ -11,6 +11,6 @@ metadata:
 spec:
   minVersion: VersionTLS12
   clientAuth:
-    clientAuthType: VerifyClientCertIfGiven
+    clientAuthType: RequireAndVerifyClientCert
     secretNames:
       - cloudflare-aop-client-ca

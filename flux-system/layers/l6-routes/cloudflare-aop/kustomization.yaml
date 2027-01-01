@@ -24,11 +24,12 @@
 # TLSOptions and CA Secrets may still exist in the cluster, and a reference
 # without a namespace would bind to the stale copy in the route's namespace.
 #
-# Stage 1 (VerifyClientCertIfGiven): a connection without a client certificate
-# is still accepted, but a certificate that does not chain to this CA fails the
-# TLS handshake. Cloudflare's Global AOP certificate is NOT signed by this CA,
-# so per-hostname AOP must be active in Cloudflare for each hostname whose
-# IngressRoute references this option.
+# Stage 2 (RequireAndVerifyClientCert): the TLS handshake fails without a
+# client certificate that chains to this CA, so these hosts answer only through
+# Cloudflare. Cloudflare's Global AOP certificate is NOT signed by this CA, so
+# per-hostname AOP must be active in Cloudflare for each hostname whose
+# IngressRoute references this option, and its client certificate must not
+# expire: an expired one takes all of them down.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 labels:

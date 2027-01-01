@@ -226,12 +226,12 @@ into every namespace named in the reflector annotations of
 ### Cloudflare Authenticated Origin Pulls
 
 Routes for hostnames proxied by Cloudflare are set up for per-hostname
-Authenticated Origin Pulls (AOP), stage 1. One shared TLSOption,
+Authenticated Origin Pulls (AOP), stage 2. One shared TLSOption,
 `cloudflare-aop` in the `traefik` namespace, sets
-`clientAuthType: VerifyClientCertIfGiven` with the public CA certificate in
+`clientAuthType: RequireAndVerifyClientCert` with the public CA certificate in
 [`cloudflare-aop/rootca.crt`](flux-system/layers/l6-routes/cloudflare-aop/rootca.crt).
-A connection without a client certificate is still accepted, but a
-certificate that does not chain to that CA fails the TLS handshake.
+The TLS handshake fails without a client certificate that chains to that CA,
+so these hostnames answer only through Cloudflare, not directly at the origin.
 Cloudflare's Global AOP certificate is not signed by that CA, so per-hostname
 AOP must be active in Cloudflare for every hostname whose route uses the
 option. Cloudflare settings and DNS records are not managed in this
