@@ -43,6 +43,17 @@ spec:
                 strategy:
                   type: Recreate
                   rollingUpdate: null
+                template:
+                  spec:
+                    initContainers:
+                      # The chart hardcodes mikefarah/yq:latest. This container
+                      # runs as root with the AdGuard config and the TLS key, so
+                      # pin it. Renovate tracks it with a regex manager.
+                      - name: adguard-home-main-tls-loader
+                        image: mikefarah/yq:4.55.1@sha256:fa87b3ad7c976c0bed64906caf15d7038da29b47d70259a613aa7694de6dc71b
+                        # Set explicitly: the live object has Always, from the
+                        # :latest tag, and a restart must not need Docker Hub.
+                        imagePullPolicy: IfNotPresent
   values:
     image:
       main:

@@ -58,6 +58,12 @@
       "matchStrings": ["\\n\\s+image:\\s*\\n\\s+main:\\s*\\n\\s+repository:\\s*(?<depName>[^\\s]+)\\s*\\n\\s+tag:\\s*\"(?<currentValue>[^\"]+)\""],
       "datasourceTemplate": "docker",
       "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^flux-system\\/layers\\/l5-applications\\/adguard-home\\.yaml$/"],
+      "matchStrings": ["image:\\s*(?<depName>mikefarah/yq):(?<currentValue>[^@\\s]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
     }
   ],
   "packageRules": [
